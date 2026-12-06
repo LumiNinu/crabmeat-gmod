@@ -1,21 +1,22 @@
--- Crabmeat TPIK: the hidden ViewModel is the single animation source.
--- The local WorldModel is attached to the ViewModel's weapon_bone, while the
--- player's real arms are solved to the same ViewModel wrist bones.
+-- Crabmeat TPIK.
+-- The local ViewModel supplies animated wrist/finger targets. The actual
+-- world weapon is placed at the player's anim_attachment_RH, not at a
+-- ViewModel weapon_bone (those coordinate systems are not interchangeable).
 local C=Crabmeat
 local enabled=CreateClientConVar("crabmeat_tpik","1",true,false,"Use first person body weapon IK",0,1)
 
 local source,sourcePath,frame,pose,reason
-local weaponModel,weaponModelPath,weaponModelWeapon
-local hiddenWeapon,hiddenWeaponNoDraw
-local cachedWeapon
 local vmOrigin,vmAngles,vmTransformFrame
+local weaponModels=setmetatable({},{__mode="k"})
 local boneNames={
-    R={"ValveBiped.Bip01_R_Hand","ValveBiped.Bip01_R_Wrist"},
-    L={"ValveBiped.Bip01_L_Hand","ValveBiped.Bip01_L_Wrist"}
+    R={"ValveBiped.Bip01_R_Wrist","ValveBiped.Bip01_R_Hand"},
+    L={"ValveBiped.Bip01_L_Wrist","ValveBiped.Bip01_L_Hand"}
 }
-local weaponBoneNames={"ValveBiped.weapon_bone","weapon_bone","Weapon"}
 local oneHand={weapon_pistol=true,weapon_357=true,weapon_crowbar=true,weapon_stunstick=true,weapon_frag=true}
 
+-- Fine adjustment relative to the model's native right-hand attachment.
+-- Defaults intentionally stay at zero: anim_attachment_RH is authored for
+-- the weapon hold transform. These are client-side calibration controls.
 local weaponOffsetX=CreateClientConVar("crabmeat_tpik_weapon_x","0",true,false,"TPIK weapon local X offset",-32,32)
 local weaponOffsetY=CreateClientConVar("crabmeat_tpik_weapon_y","0",true,false,"TPIK weapon local Y offset",-32,32)
 local weaponOffsetZ=CreateClientConVar("crabmeat_tpik_weapon_z","0",true,false,"TPIK weapon local Z offset",-32,32)
@@ -23,21 +24,32 @@ local weaponPitch=CreateClientConVar("crabmeat_tpik_weapon_pitch","0",true,false
 local weaponYaw=CreateClientConVar("crabmeat_tpik_weapon_yaw","0",true,false,"TPIK weapon local yaw",-180,180)
 local weaponRoll=CreateClientConVar("crabmeat_tpik_weapon_roll","0",true,false,"TPIK weapon local roll",-180,180)
 
-local function restoreWorldModel()
-    -- Hide only this client's active weapon entity; restore its previous
-    -- NoDraw state when TPIK stops or the player switches weapons.
-    if IsValid(hiddenWeapon) and hiddenWeapon.SetNoDraw then
-        hiddenWeapon:SetNoDraw(hiddenWeaponNoDraw==true)
+local function restoreWorldModel(ply)
+    local state=weaponModels[ply]
+    if not state then return end
+    if IsValid(state.weapon) and state.weapon.SetNoDraw then
+        state.weapon:SetNoDraw(state.noDraw==true)
     end
-    hiddenWeapon,hiddenWeaponNoDraw=nil,nil
-    if IsValid(weaponModel) then weaponModel:Remove() end
-    weaponModel,weaponModelPath,weaponModelWeapon=nil,nil,nil
+    if IsValid(state.model) then state.model:Remove() end
+    weaponModels[ply]=nil
+end
+
+local function restoreAllWorldModels()
+    for ply in pairs(weaponModels) do restoreWorldModel(ply) end
 end
 
 local function removeSource()
-    restoreWorldModel()
+    restoreAllWorldModels()
     if IsValid(source) then source:Remove() end
-    source,sourcePath,frame,pose,cachedWeapon=nil,nil,nil,nil,nil
+    source,sourcePath,frame,pose=nil,nil,nil,nil
+    vmOrigin,vmAngles,vmTransformFrame=nil,nil,nil
+end
+
+local function removeLocalSource()
+    local ply=LocalPlayer()
+    if IsValid(ply) then restoreWorldModel(ply) end
+    if IsValid(source) then source:Remove() end
+    source,sourcePath,frame,pose=nil,nil,nil,nil
     vmOrigin,vmAngles,vmTransformFrame=nil,nil,nil
 end
 
@@ -88,44 +100,46 @@ local function copyViewModelState(vm)
 end
 
 local function ensureWeaponModel(wep,ply)
-    if hiddenWeapon~=wep then
-        -- Restore the previous SWEP before attaching the new local model.
-        restoreWorldModel()
+    local state=weaponModels[ply]
+    if state and state.weapon~=wep then
+        restoreWorldModel(ply)
+        state=nil
     end
     local path=wep.WorldModel
     if not isstring(path) or path=="" or path=="models/error.mdl" then path=wep:GetModel() end
     if not isstring(path) or path=="" or path=="models/error.mdl" or not util.IsValidModel(path) then
         reason="invalid WorldModel: "..tostring(path)
-        return false
+        restoreWorldModel(ply)
+        return nil
     end
-    if not IsValid(weaponModel) or weaponModelPath~=path or weaponModelWeapon~=wep then
-        if IsValid(weaponModel) then weaponModel:Remove() end
-        weaponModel=ClientsideModel(path,RENDERGROUP_OPAQUE)
-        weaponModelPath=path
-        weaponModelWeapon=wep
-        if not IsValid(weaponModel) then reason="cannot create WorldModel"; return false end
-        weaponModel:SetNoDraw(true)
+    if not state or not IsValid(state.model) or state.path~=path then
+        if state and IsValid(state.model) then state.model:Remove() end
+        local model=ClientsideModel(path,RENDERGROUP_OPAQUE)
+        if not IsValid(model) then
+            restoreWorldModel(ply)
+            reason="cannot create WorldModel"
+            return nil
+        end
+        model:SetNoDraw(true)
+        state={model=model,path=path,weapon=wep,noDraw=wep.GetNoDraw and wep:GetNoDraw() or false}
+        weaponModels[ply]=state
     end
-    if wep.GetSkin then weaponModel:SetSkin(wep:GetSkin()) end
+    if wep.GetSkin then state.model:SetSkin(wep:GetSkin()) end
     if wep.GetNumBodyGroups and wep.GetBodygroup then
-        for i=0,wep:GetNumBodyGroups()-1 do weaponModel:SetBodygroup(i,wep:GetBodygroup(i)) end
+        for i=0,wep:GetNumBodyGroups()-1 do state.model:SetBodygroup(i,wep:GetBodygroup(i)) end
     end
-    if wep.GetColor then weaponModel:SetColor(wep:GetColor()) end
+    if wep.GetColor then state.model:SetColor(wep:GetColor()) end
     if wep.GetModelScale then
         local scale=wep:GetModelScale()
-        if isnumber(scale) and scale>0 then weaponModel:SetModelScale(scale) end
-    end
-    if hiddenWeapon~=wep then
-        hiddenWeapon=wep
-        hiddenWeaponNoDraw=wep.GetNoDraw and wep:GetNoDraw() or false
+        if isnumber(scale) and scale>0 then state.model:SetModelScale(scale) end
     end
     wep:SetNoDraw(true)
-    return true
+    return state
 end
 
 local function unavailable(ply,message)
     reason=message
-    if IsValid(hiddenWeapon) then restoreWorldModel() end
+    if IsValid(ply) then restoreWorldModel(ply) end
     return nil
 end
 
@@ -164,7 +178,7 @@ local function prepare(ply)
 
     local rh,rid=bone(source,boneNames.R)
     local lh,lid=bone(source,boneNames.L)
-    if not rh then return unavailable(ply,"ViewModel has no right wrist") end
+    if not rh then return unavailable(ply,"ViewModel has no right wrist/hand") end
     local rp,ra=WorldToLocal(rh:GetTranslation(),rh:GetAngles(),source:GetPos(),source:GetAngles())
     if rp:LengthSqr()>96^2 or rp:LengthSqr()<0.01 then
         return unavailable(ply,"invalid right wrist transform")
@@ -178,19 +192,12 @@ local function prepare(ply)
         return unavailable(ply,"two-hand ViewModel has no left wrist")
     end
 
-    local weaponMat,weaponBoneName=bone(source,weaponBoneNames)
-    local wp,wa
-    if weaponMat then
-        wp,wa=WorldToLocal(weaponMat:GetTranslation(),weaponMat:GetAngles(),source:GetPos(),source:GetAngles())
-    else
-        wp,wa=rp*1,ra*1
-        weaponBoneName="right-wrist fallback"
-    end
-    if not ensureWeaponModel(wep,ply) then return unavailable(ply,reason or "WorldModel unavailable") end
+    local state=ensureWeaponModel(wep,ply)
+    if not state then return unavailable(ply,reason or "WorldModel unavailable") end
 
     reason="active"
     pose={weapon=wep,rp=rp,ra=ra,lp=lp,la=la,rid=rid,lid=lid,
-        wp=wp,wa=wa,weaponBone=weaponBoneName,viewModel=vm}
+        viewModel=vm,worldModel=state.model}
     return pose
 end
 
@@ -198,7 +205,7 @@ function C.TPIKAvailable(ply)
     return prepare(ply)~=nil
 end
 
-local function fingers(ply,side,sourceWrist,weight,handAng)
+local function fingers(ply,side,sourceWrist,handAng)
     if sourceWrist==nil then return end
     local prefix="ValveBiped.Bip01_"..side.."_"
     local sm=source:GetBoneMatrix(sourceWrist)
@@ -213,7 +220,7 @@ local function fingers(ply,side,sourceWrist,weight,handAng)
             if mat and target then
                 local _,localAngle=WorldToLocal(vector_origin,target:GetAngles(),vector_origin,sm:GetAngles())
                 local _,desired=LocalToWorld(vector_origin,localAngle,vector_origin,handAng)
-                mat:SetAngles(LerpAngle(weight,mat:GetAngles(),desired))
+                mat:SetAngles(desired)
                 ply:SetBoneMatrix(id,mat)
             end
         end
@@ -226,9 +233,16 @@ local function viewModelTransform(ply)
     return C.CameraOrigin or ply:EyePos(),C.GetViewAngle and C.GetViewAngle() or ply:EyeAngles()
 end
 
-local function weaponTransform(ply,p)
-    local origin,angles=viewModelTransform(ply)
-    local pos,ang=LocalToWorld(p.wp,p.wa,origin,angles)
+local function playerWeaponAnchor(ply)
+    local id=ply:LookupAttachment("anim_attachment_RH")
+    local att=id and id>0 and ply:GetAttachment(id)
+    if att and att.Pos and att.Ang then return att.Pos,att.Ang,"anim_attachment_RH" end
+    local hand=ply:LookupBone("ValveBiped.Bip01_R_Hand")
+    local mat=hand~=nil and ply:GetBoneMatrix(hand)
+    if mat then return mat:GetTranslation(),mat:GetAngles(),"right-hand bone fallback" end
+end
+
+local function offsetWeapon(pos,ang)
     local offset=Vector(weaponOffsetX:GetFloat(),weaponOffsetY:GetFloat(),weaponOffsetZ:GetFloat())
     local rotation=Angle(weaponPitch:GetFloat(),weaponYaw:GetFloat(),weaponRoll:GetFloat())
     return LocalToWorld(offset,rotation,pos,ang)
@@ -242,41 +256,90 @@ function C.ApplyWeaponTPIK(ply)
     local rp,ra=LocalToWorld(p.rp*scale,p.ra,origin,angles)
     local actual,actualAng=C.SolveArm(ply,1,rp,"R",ra)
     if not actual then return end
-    fingers(ply,"R",p.rid,1,actualAng)
+    fingers(ply,"R",p.rid,actualAng)
     if p.lp and not ply:GetNWBool("CrabmeatLightRaised",false) then
         local relative,rotation=WorldToLocal(p.lp*scale,p.la,p.rp*scale,p.ra)
         local lp,la=LocalToWorld(relative,rotation,actual,actualAng)
         local _,leftAng=C.SolveArm(ply,1,lp,"L",la)
-        if leftAng then fingers(ply,"L",p.lid,1,leftAng) end
+        if leftAng then fingers(ply,"L",p.lid,leftAng) end
+    end
+    -- Read the player's real weapon attachment after solving the wrist. The
+    -- attachment carries the correct world-model orientation, unlike VM bones.
+    local pos,ang,anchor=playerWeaponAnchor(ply)
+    if not pos then pos,ang,anchor=actual,actualAng,"solved wrist fallback" end
+    p.worldPos,p.worldAng,p.weaponAnchor=offsetWeapon(pos,ang)
+    p.weaponAnchor=anchor
+end
+
+local function syncLocalWorldSequence(model,vm)
+    if not IsValid(model) or not IsValid(vm) or not vm.GetSequenceName then return end
+    local name=vm:GetSequenceName(vm:GetSequence())
+    local seq=isstring(name) and model:LookupSequence(name) or -1
+    if seq and seq>=0 then
+        if model:GetSequence()~=seq then model:ResetSequence(seq) end
+        model:SetCycle(math.Clamp(vm:GetCycle(),0,1))
+        model:SetPlaybackRate(0)
     end
 end
 
-hook.Add("PostPlayerDraw","Crabmeat.TPIKWorldWeapon",function(ply)
-    if ply~=LocalPlayer() then return end
-    local p=prepare(ply)
-    if not p or not IsValid(weaponModel) then return end
-    local pos,ang=weaponTransform(ply,p)
-    weaponModel:SetPos(pos)
-    weaponModel:SetAngles(ang)
-    local vm=p.viewModel
-    if IsValid(vm) and vm.GetSequenceName then
-        local name=vm:GetSequenceName(vm:GetSequence())
-        local seq=isstring(name) and weaponModel:LookupSequence(name) or -1
-        if seq and seq>=0 then
-            if weaponModel:GetSequence()~=seq then weaponModel:ResetSequence(seq) end
-            weaponModel:SetCycle(math.Clamp(vm:GetCycle(),0,1))
-            weaponModel:SetPlaybackRate(0)
-        end
+local function drawWeaponForPlayer(ply)
+    if not IsValid(ply) or not ply:Alive() or ply:InVehicle() then
+        restoreWorldModel(ply)
+        return
     end
-    weaponModel:SetupBones()
-    weaponModel:DrawModel()
-end)
+    local selected=ply:GetNWString("CrabmeatEquipped","")
+    local wep=ply:GetActiveWeapon()
+    if selected=="" or not C.WeaponClasses[selected] or not IsValid(wep) or wep:GetClass()~=selected then
+        restoreWorldModel(ply)
+        return
+    end
+    local state=ensureWeaponModel(wep,ply)
+    if not state or not IsValid(state.model) then return end
+
+    local pos,ang
+    if ply==LocalPlayer() then
+        local p=prepare(ply)
+        if not p then return end
+        pos,ang=p.worldPos,p.worldAng
+        if not pos or not ang then
+            pos,ang=playerWeaponAnchor(ply)
+            if pos then pos,ang=offsetWeapon(pos,ang) end
+        end
+        syncLocalWorldSequence(state.model,p.viewModel)
+    else
+        ply:SetupBones()
+        pos,ang=playerWeaponAnchor(ply)
+        if pos then pos,ang=offsetWeapon(pos,ang) end
+    end
+    if not pos or not ang then
+        restoreWorldModel(ply)
+        return
+    end
+    state.model:SetPos(pos)
+    state.model:SetAngles(ang)
+    state.model:SetRenderOrigin(pos)
+    state.model:SetRenderAngles(ang)
+    state.model:SetupBones()
+    state.model:DrawModel()
+end
+
+hook.Add("PostPlayerDraw","Crabmeat.TPIKWorldWeapon",drawWeaponForPlayer)
 
 hook.Add("Think","Crabmeat.TPIKCleanup",function()
     local ply=LocalPlayer()
-    local p=IsValid(ply) and prepare(ply)
-    if not p and (IsValid(source) or IsValid(hiddenWeapon) or IsValid(weaponModel)) then
-        removeSource()
+    if IsValid(ply) then
+        local p=prepare(ply)
+        if not p and (IsValid(source) or weaponModels[ply]) then
+            if IsValid(source) then source:Remove() end
+            source,sourcePath,frame,pose=nil,nil,nil,nil
+            vmOrigin,vmAngles,vmTransformFrame=nil,nil,nil
+        end
+    end
+    for owner,state in pairs(weaponModels) do
+        if not IsValid(owner) or not owner:Alive() or owner:GetActiveWeapon()~=state.weapon
+            or owner:GetNWString("CrabmeatEquipped","")~=(IsValid(state.weapon) and state.weapon:GetClass() or "") then
+            restoreWorldModel(owner)
+        end
     end
 end)
 hook.Add("ShutDown","Crabmeat.RemoveTPIKSource",removeSource)
@@ -286,9 +349,12 @@ concommand.Add("crabmeat_tpik_debug",function()
     local ply=LocalPlayer()
     if not IsValid(ply) then return end
     local ok=C.TPIKAvailable(ply)
+    local state=weaponModels[ply]
     local transform=C.GetTPIKViewModelTransform()
     print("[Crabmeat TPIK] "..tostring(ok).." | "..tostring(reason)
-        .." | vm="..tostring(sourcePath).." | world="..tostring(weaponModelPath)
-        .." | weapon bone="..tostring(pose and pose.weaponBone)
+        .." | weapon="..tostring(ply:GetNWString("CrabmeatEquipped",""))
+        .." | world="..tostring(state and state.path)
+        .." | anchor="..tostring(pose and pose.weaponAnchor or "waiting for body pose")
+        .." | wrist="..tostring(pose and (pose.rid or "none"))
         .." | exact VM transform="..tostring(transform~=nil))
 end)
