@@ -1,4 +1,4 @@
-# Crabmeat - GMod v0.1.9
+# Crabmeat - GMod v0.1.10
 
 Самостоятельный экспериментальный режим Garry's Mod, вдохновлённый механикой Crabmeat. Не связан с HS2. Оригинальные модели, звуки, карты и код Crabmeat не включены.
 
@@ -78,3 +78,9 @@
 - Встроен адаптированный Better Flashlight из предоставленного архива: оригинальная модель фонарика, углы левой руки, хват пальцев, плавное поднятие 0.3 сек и задержка включения 0.35 сек, мерцание при уроне и опциональная батарея. В обычном режиме фонарь рисуется в левой руке тела, при прицеливании — на кости левой руки ViewModel/c_hands, если база её предоставляет. Для двухручного переносимого предмета фонарь блокируется.
 - Слот LIGHT в ПКМ-инвентаре включает встроенную систему; отдельная установка Better Flashlight больше не нужна. Удалите ранее установленную отдельную копию, чтобы два набора хуков не конфликтовали. Команды сервера: crabmeat_flashlight_battery 1, crabmeat_flashlight_battery_time 90, crabmeat_flashlight_recharge_time 45, crabmeat_flashlight_flicker 1. Не перенесено старое Sandbox-меню настроек, отдельные экспериментальные руки и настройка цвета.
 - Проверить в GMod переходы между видом тела и прицеливанием, расположение фонаря на c_hands разных оружейных баз и совместимость сторонних моделей. Запуск GMod не выполнялся.
+
+## v0.1.10
+- F/impulse 100 blocked both in command handling and the server flashlight hook. LIGHT inventory slot is the only toggle. The engine flashlight stays off; the new replicated CrabmeatLightBeam state drives a projected texture with position and direction derived from the same model transform as the flashlight. The old battery/flicker behavior remains. If the stock model has no light attachment, the lens is estimated from model bounds and a configurable local axis.
+- First-person left arm now uses the existing two-link IK with wrist rotation toward the flashlight direction. Grip offsets and angles are adjustable using crabmeat_flashlight_grip_x/y/z, crabmeat_flashlight_grip_pitch/yaw/roll; fallback lens axis crabmeat_flashlight_beam_yaw/pitch; brightness crabmeat_flashlight_brightness. Visual defaults require in-game calibration on the specific model.
+- Physical carry keeps VPHYSICS with motion disabled, updates both entity and PhysObj transforms and explicitly restores the last held position and orientation before enabling physics on drop. Multi-body props excluded. The original entity and its map logic are retained.
+- GMod runtime not available for verification; check hand alignment, beam orientation, F, flicker, dropping a moved prop, and model changes.

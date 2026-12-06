@@ -12,15 +12,28 @@ local function sweep(ply,ent,startPos,endPos,radius,halfHeight)
         mins=Vector(-radius,-radius,-halfHeight),maxs=Vector(radius,radius,halfHeight),
         filter={ply,ent},mask=MASK_SOLID})
 end
+-- Move the original physics body as well as the visible entity. Keeping
+-- VPHYSICS while motion is disabled prevents the old body transform from
+-- replacing the new position when the object is released.
+local function place(ent,pos,ang)
+    ent:SetAngles(ang)
+    ent:SetPos(pos)
+    local phys=ent:GetPhysicsObject()
+    if IsValid(phys) then
+        phys:SetAngles(ang)
+        phys:SetPos(pos)
+    end
+end
 function C.StartCarry(ply,ent,hit)
     if not ply:Alive() or ply:GetNWString("CrabmeatEquipped","")~="" or held[ply] or not C.CanCarry(ent) then return false end
     if ply:WorldSpaceCenter():DistToSqr(hit)>55^2 then return false end
     if constraint and constraint.HasConstraints and constraint.HasConstraints(ent) then return false end
     if hook.Run("PlayerUse",ply,ent)==false then return false end
+    if ent:GetPhysicsObjectCount()~=1 then return false end
     local phys=ent:GetPhysicsObject()
     local size=(ent:OBBMaxs()-ent:OBBMins()):Length()
     local two=size>28 or phys:GetMass()>6
-    if two and (ply:FlashlightIsOn() or ply:GetNWBool("CrabmeatLightRaised",false)) then
+    if two and (ply:GetNWBool("CrabmeatLightBeam",false) or ply:GetNWBool("CrabmeatLightRaised",false)) then
         C.Notice(ply,"Switch flashlight off before using both hands"); return false
     end
     local dimensions=ent:OBBMaxs()-ent:OBBMins()
@@ -39,9 +52,10 @@ function C.StartCarry(ply,ent,hit)
     ent:SetNWEntity("CrabmeatCarrier",ply)
     phys:EnableMotion(false)
     ent:SetCollisionGroup(COLLISION_GROUP_IN_VEHICLE)
-    ent:SetMoveType(MOVETYPE_NONE)
     ent:SetAngles(ang)
-    ent:SetPos(center-(ent:LocalToWorld(ent:OBBCenter())-ent:GetPos()))
+    place(ent,center-(ent:LocalToWorld(ent:OBBCenter())-ent:GetPos()),ang)
+    state.lastPos=ent:GetPos()
+    state.lastAng=ent:GetAngles()
     ply:SetNWEntity("CrabmeatCarried",ent)
     ply:SetNWBool("CrabmeatCarryTwo",two)
     C.Stop(ply)
@@ -54,11 +68,17 @@ function C.ReleaseCarry(ply)
     if IsValid(ply) then ply:SetNWEntity("CrabmeatCarried",NULL); ply:SetNWBool("CrabmeatCarryTwo",false) end
     local ent=state.entity
     if not IsValid(ent) then return end
+    local pos=state.lastPos or ent:GetPos()
+    local ang=state.lastAng or ent:GetAngles()
     ent:SetNWEntity("CrabmeatCarrier",NULL)
-    ent:SetMoveType(state.move)
+    if ent:GetMoveType()~=state.move then ent:SetMoveType(state.move) end
     ent:SetCollisionGroup(state.group)
     local phys=ent:GetPhysicsObject()
+    if IsValid(phys) then phys:EnableMotion(false) end
+    place(ent,pos,ang)
     if IsValid(phys) then
+        phys:SetVelocity(vector_origin)
+        phys:AddAngleVelocity(-phys:GetAngleVelocity())
         phys:EnableMotion(state.motion)
         if state.motion then phys:Wake() end
     end
@@ -73,8 +93,12 @@ hook.Add("Think","Crabmeat.Carry",function()
             local tr=sweep(ply,ent,start,center,state.radius,state.halfHeight)
             if tr.StartSolid or start:DistToSqr(center)>85^2 then C.ReleaseCarry(ply)
             else
-                if not tr.Hit then ent:SetAngles(ang) end
-                ent:SetPos(tr.HitPos-(ent:LocalToWorld(ent:OBBCenter())-ent:GetPos()))
+                local nextAng=tr.Hit and ent:GetAngles() or ang
+                ent:SetAngles(nextAng)
+                local pos=tr.HitPos-(ent:LocalToWorld(ent:OBBCenter())-ent:GetPos())
+                place(ent,pos,nextAng)
+                state.lastPos=pos
+                state.lastAng=nextAng
             end
         end
     end

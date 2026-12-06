@@ -144,7 +144,7 @@ local function handChildren(ply,root,oldPos,oldAng,newPos,newAng)
     end
 end
 
-local function solveArm(ply,weight,goal,side)
+local function solveArm(ply,weight,goal,side,desiredHandAng)
     local prefix="ValveBiped.Bip01_"..(side or "R").."_"
     local a=ply:LookupBone(prefix.."UpperArm")
     local b=ply:LookupBone(prefix.."Forearm")
@@ -177,6 +177,7 @@ local function solveArm(ply,weight,goal,side)
     setSegment(ply,b,mb,elbow,target,r-q,target-elbow)
     local _,relative=WorldToLocal(vector_origin,oldHandAng,vector_origin,(r-q):Angle())
     local _,newAng=LocalToWorld(vector_origin,relative,vector_origin,(target-elbow):Angle())
+    if desiredHandAng then newAng=LerpAngle(weight,newAng,desiredHandAng) end
     handChildren(ply,c,r,oldHandAng,target,newAng)
     mc:SetTranslation(target)
     mc:SetAngles(newAng)
@@ -222,6 +223,11 @@ hook.Add("PrePlayerDraw","Crabmeat.BodyPose",function(ply)
             solveArm(ply,weight,reach.entity:LocalToWorld(reach.point))
         else reach=nil end
     end
+    if C.FlashlightHandGoal and not ply:GetNWBool("CrabmeatCarryTwo",false) then
+        local goal,ang,weight=C.FlashlightHandGoal(ply)
+        if goal and weight and weight>0 then solveArm(ply,weight,goal,"L",ang) end
+    end
+    if C.CaptureFlashlightHand then C.CaptureFlashlightHand(ply) end
 end)
 
 hook.Add("PostPlayerDraw","Crabmeat.RestoreHead",function(ply)

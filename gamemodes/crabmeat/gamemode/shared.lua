@@ -6,7 +6,7 @@ DeriveGamemode("base")
 
 Crabmeat = Crabmeat or {}
 local C = Crabmeat
-C.Version = "0.1.9"
+C.Version = "0.1.10"
 C.Speed = 115
 C.RunSpeed = 220
 C.CrouchSpeed = 65
@@ -74,7 +74,7 @@ function C.CanCarry(ent)
     if size>100 then return false end
     if CLIENT then return true end -- physics object is not reliably available on clients
     local phys=ent:GetPhysicsObject()
-    return IsValid(phys) and phys:IsMotionEnabled() and phys:GetMass()<=40
+    return IsValid(phys) and ent:GetPhysicsObjectCount()==1 and phys:IsMotionEnabled() and phys:GetMass()<=40
 end
 function C.IsInteractive(ent,ply)
     if not IsValid(ent) or ent:IsWorld() then return false end
@@ -153,6 +153,7 @@ end)
 hook.Add("StartCommand", "Crabmeat.BlockDefaultControls", function(ply, cmd)
     if not ply:Alive() then return end
     cmd:ClearMovement()
+    if cmd:GetImpulse()==100 then cmd:SetImpulse(0) end
     -- Never depend on VGUI-captured command buttons for the server firing state.
     cmd:RemoveKey(bit.bor(IN_ATTACK, IN_ATTACK2, IN_RELOAD, IN_WALK, IN_USE,
         IN_JUMP, IN_DUCK, IN_SPEED, IN_FORWARD, IN_BACK, IN_MOVELEFT, IN_MOVERIGHT))

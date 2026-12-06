@@ -338,6 +338,7 @@ end)
 hook.Add("PlayerBindPress", "Crabmeat.BlockBinds", function(ply, bind)
     if not ply:Alive() then return end
     bind = string.lower(bind)
+    if bind:find("impulse 100",1,true) or bind:find("+flashlight",1,true) then return true end
     if string.find(bind, "+menu", 1, true) then return true end
     if string.find(bind, "+attack", 1, true) or string.find(bind, "+use", 1, true)
         or string.find(bind, "invnext", 1, true) or string.find(bind, "invprev", 1, true)

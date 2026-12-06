@@ -8,9 +8,16 @@ local batteryTime=CreateConVar("crabmeat_flashlight_battery_time","90",FCVAR_ARC
 local rechargeTime=CreateConVar("crabmeat_flashlight_recharge_time","45",FCVAR_ARCHIVE)
 local flickerEnabled=CreateConVar("crabmeat_flashlight_flicker","1",FCVAR_ARCHIVE)
 
+-- Only the inventory controls the raised state. The engine's eye-origin light
+-- stays off; the replicated beam flag drives the client projector at the lens.
 local function forceLight(ply,on)
+    ply:SetNWBool("CrabmeatLightBeam",on)
+end
+
+local function clearNative(ply)
+    if not ply:FlashlightIsOn() then return end
     ply.CrabmeatLightBypass=true
-    local ok,err=pcall(ply.Flashlight,ply,on)
+    local ok,err=pcall(ply.Flashlight,ply,false)
     ply.CrabmeatLightBypass=nil
     if not ok then ErrorNoHalt("[Crabmeat flashlight] "..tostring(err).."\n") end
 end
@@ -38,8 +45,7 @@ function C.ToggleFlashlight(ply,target)
 end
 
 hook.Add("PlayerSwitchFlashlight","Crabmeat.AnimatedFlashlight",function(ply,on)
-    if ply.CrabmeatLightBypass then return true end
-    C.ToggleFlashlight(ply,on)
+    if ply.CrabmeatLightBypass and not on then return true end
     return false
 end)
 
@@ -50,13 +56,14 @@ local function reset(ply)
     ply.CrabmeatBattery=1
     ply:SetNWBool("CrabmeatLightRaised",false)
     ply:SetNWFloat("CrabmeatLightBattery",batteryEnabled:GetBool() and 1 or -1)
-    if ply:FlashlightIsOn() then forceLight(ply,false) end
+    forceLight(ply,false)
+    clearNative(ply)
 end
 hook.Add("PlayerSpawn","Crabmeat.ResetFlashlight",reset)
 hook.Add("PostPlayerDeath","Crabmeat.ResetFlashlight",reset)
 
 local function flicker(ply)
-    if ply.CrabmeatLightFlicker or not ply:FlashlightIsOn() then return end
+    if ply.CrabmeatLightFlicker or not ply:GetNWBool("CrabmeatLightBeam",false) then return end
     ply.CrabmeatLightFlicker=true
     local token=ply.CrabmeatLightToken
     local steps={{0,false},{0.08,true},{0.17,false},{0.32,true}}
@@ -77,6 +84,13 @@ end)
 timer.Create("Crabmeat.FlashlightBattery",0.25,0,function()
     for _,ply in ipairs(player.GetAll()) do
         if ply:Alive() then
+            clearNative(ply)
+            if not ply:CanUseFlashlight() and ply:GetNWBool("CrabmeatLightRaised",false) then
+                ply.CrabmeatLightToken=(ply.CrabmeatLightToken or 0)+1
+                ply.CrabmeatLightFlicker=nil
+                ply:SetNWBool("CrabmeatLightRaised",false)
+                forceLight(ply,false)
+            end
             if batteryEnabled:GetBool() then
                 local value=ply.CrabmeatBattery or 1
                 if ply:GetNWBool("CrabmeatLightRaised") then
