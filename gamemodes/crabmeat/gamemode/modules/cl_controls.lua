@@ -340,7 +340,12 @@ hook.Add("CalcView", "Crabmeat.FirstPerson", function(ply, pos, angles, fov)
     -- The same head-relative camera is kept in aiming mode to avoid a body-clipping jump.
     C.CameraOrigin=origin
     local drawBody=show and show:GetBool() and (not C.ShouldRenderBody or C.ShouldRenderBody(ply,viewAngle))
-    return {origin = origin, angles = viewAngle, fov = fov, znear = 2, drawviewer = drawBody or false, drawviewmodel = C.UseNativeViewModel and C.UseNativeViewModel(ply,viewAngle) or false}
+    local nativeViewModel=C.UseNativeViewModel and C.UseNativeViewModel(ply,viewAngle) or false
+    -- TPIK needs the engine's final CalcViewModelView transform (including
+    -- SWEP offsets/bob). The PreDrawViewModel hook cancels the actual VM draw.
+    local tpikSource=not nativeViewModel and C.TPIKAvailable and C.TPIKAvailable(ply) or false
+    return {origin = origin, angles = viewAngle, fov = fov, znear = 2,
+        drawviewer = drawBody or false, drawviewmodel = nativeViewModel or tpikSource}
 end)
 
 hook.Add("PlayerBindPress", "Crabmeat.BlockBinds", function(ply, bind)
@@ -370,6 +375,10 @@ end)
 hook.Add("CalcViewModelView","Crabmeat.CameraWeaponFallback",function(wep,vm,oldPos,oldAng,pos,ang)
     local ply=LocalPlayer()
     if not IsValid(ply) or not IsValid(wep) or not C.CameraOrigin or not viewAngle then return end
+    if C.TPIKAvailable and C.TPIKAvailable(ply) then
+        if C.SetTPIKViewModelTransform then C.SetTPIKViewModelTransform(pos,ang) end
+        return
+    end
     if not C.UseNativeViewModel or not C.UseNativeViewModel(ply,viewAngle) then return end
     if ply:GetNWString("CrabmeatEquipped","")~=wep:GetClass() then return end
     if not C.WeaponClasses[wep:GetClass()] then return end -- leave custom bases their own viewmodel transform
