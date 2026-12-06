@@ -20,7 +20,7 @@ function C.StartCarry(ply,ent,hit)
     local phys=ent:GetPhysicsObject()
     local size=(ent:OBBMaxs()-ent:OBBMins()):Length()
     local two=size>28 or phys:GetMass()>6
-    if two and (ply:FlashlightIsOn() or ply:GetNWBool("FlAnimUp",false)) then
+    if two and (ply:FlashlightIsOn() or ply:GetNWBool("CrabmeatLightRaised",false)) then
         C.Notice(ply,"Switch flashlight off before using both hands"); return false
     end
     local dimensions=ent:OBBMaxs()-ent:OBBMins()

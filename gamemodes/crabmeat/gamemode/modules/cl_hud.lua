@@ -217,7 +217,7 @@ end
 local function flashlightSlot(ply)
     local x,y,w,h=flashlightRect()
     local mx,my=gui.MousePos()
-    local on=ply:FlashlightIsOn() or ply:GetNWBool("FlAnimUp",false)
+    local on=ply:GetNWBool("CrabmeatLightRaised",false)
     draw.RoundedBox(2,x,y,w,h,Color(10,12,16,225))
     surface.SetDrawColor((on or C.FlashlightAt(mx,my)) and bright or muted)
     surface.DrawOutlinedRect(x,y,w,h,2)
@@ -225,6 +225,13 @@ local function flashlightSlot(ply)
     surface.DrawRect(x+w*0.25,y+h*0.24,w*0.5,h*0.17)
     text("LIGHT",x+w/2,y+2,bright,TEXT_ALIGN_CENTER)
     text(on and "ON" or "OFF",x+w/2,y+h-14,bright,TEXT_ALIGN_CENTER)
+    local battery=ply:GetNWFloat("CrabmeatLightBattery",-1)
+    if battery>=0 then
+        surface.SetDrawColor(ink)
+        surface.DrawRect(x+5,y+h-4,w-10,3)
+        surface.SetDrawColor(bright)
+        surface.DrawRect(x+5,y+h-4,(w-10)*math.Clamp(battery,0,1),3)
+    end
 end
 local function inventoryHUD(ply,w,h)
     local sx, sy, size, gap = layout()

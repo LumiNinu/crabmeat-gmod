@@ -20,10 +20,6 @@ net.Receive("CrabmeatAction",function(_,ply)
     elseif kind==2 and ply.CrabmeatInventoryOpen then
         if (ply.CrabmeatNextLight or 0)>CurTime() then return end
         ply.CrabmeatNextLight=CurTime()+0.65
-        -- Better Flashlight intercepts this hook and toggles the light after animation.
-        local target=not ply:FlashlightIsOn()
-        if target and ply:GetNWBool("CrabmeatCarryTwo",false) then C.Notice(ply,"Both hands are occupied"); return end
-        local allowed=hook.Run("PlayerSwitchFlashlight",ply,target)
-        if allowed~=false and ply:CanUseFlashlight() then ply:Flashlight(target) end
+        C.ToggleFlashlight(ply)
     end
 end)

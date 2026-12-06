@@ -94,20 +94,15 @@ function C.BodyCameraOrigin(ply,base,angles)
 end
 
 function C.UseNativeViewModel(ply,angles)
-    if not active(ply) then return true end
-    updateRig(ply)
-    if not rigSupported then return true end
     local selected=ply:GetNWString("CrabmeatEquipped","")
     local wep=ply:GetActiveWeapon()
-    if selected=="" or not IsValid(wep) or wep:GetClass()~=selected then
-        viewModelFallback=false
-        return false
-    end
-    return true
+    return C.Aiming==true and selected~="" and IsValid(wep) and wep:GetClass()==selected
 end
 
 function C.ShouldRenderBody(ply,angles)
-    return active(ply) and not C.UseNativeViewModel(ply,angles)
+    if not active(ply) or C.UseNativeViewModel(ply,angles) then return false end
+    updateRig(ply)
+    return rigSupported==true
 end
 
 hook.Add("ShouldDrawLocalPlayer","Crabmeat.NativeBody",function(ply)
@@ -240,6 +235,5 @@ hook.Add("OnReloaded","Crabmeat.BodyReload",restore)
 
 hook.Add("PreDrawPlayerHands","Crabmeat.HideDuplicateHands",function(hands,vm,ply)
     if ply~=LocalPlayer() then return end
-    if ply:GetNWString("CrabmeatEquipped","")=="" then return true end
     if not C.UseNativeViewModel(ply,C.GetViewAngle and C.GetViewAngle() or ply:EyeAngles()) then return true end
 end)

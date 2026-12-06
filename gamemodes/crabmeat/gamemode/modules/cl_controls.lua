@@ -332,7 +332,7 @@ hook.Add("CalcView", "Crabmeat.FirstPerson", function(ply, pos, angles, fov)
     -- The same head-relative camera is kept in aiming mode to avoid a body-clipping jump.
     C.CameraOrigin=origin
     local drawBody=show and show:GetBool() and (not C.ShouldRenderBody or C.ShouldRenderBody(ply,viewAngle))
-    return {origin = origin, angles = viewAngle, fov = fov, znear = 2, drawviewer = drawBody or false}
+    return {origin = origin, angles = viewAngle, fov = fov, znear = 2, drawviewer = drawBody or false, drawviewmodel = C.UseNativeViewModel and C.UseNativeViewModel(ply,viewAngle) or false}
 end)
 
 hook.Add("PlayerBindPress", "Crabmeat.BlockBinds", function(ply, bind)
@@ -363,7 +363,7 @@ hook.Add("CalcViewModelView","Crabmeat.CameraWeaponFallback",function(wep,vm,old
     if not IsValid(ply) or not IsValid(wep) or not C.CameraOrigin or not viewAngle then return end
     if not C.UseNativeViewModel or not C.UseNativeViewModel(ply,viewAngle) then return end
     if ply:GetNWString("CrabmeatEquipped","")~=wep:GetClass() then return end
-    if not C.WeaponClasses[wep:GetClass()] then return end
+    if not C.WeaponClasses[wep:GetClass()] then return end -- leave custom bases their own viewmodel transform
     local offset,rotation=WorldToLocal(pos,ang,oldPos,oldAng)
     local direction=C.Aiming and aimDirection and aimDirection:Angle() or viewAngle
     return LocalToWorld(offset,rotation,C.CameraOrigin,direction)
