@@ -1,7 +1,8 @@
 -- Crabmeat TPIK.
--- The local ViewModel supplies animated wrist/finger targets. The actual
--- world weapon is placed at the player's anim_attachment_RH, not at a
--- ViewModel weapon_bone (those coordinate systems are not interchangeable).
+-- The local ViewModel supplies animated hand/finger targets for the body IK.
+-- By default Source draws the real SWEP WorldModel, preserving its authored
+-- model/attachment transform. A manually placed clientside clone remains as
+-- an opt-in fallback for models that need per-weapon calibration.
 local C=Crabmeat
 local enabled=CreateClientConVar("crabmeat_tpik","1",true,false,"Use first person body weapon IK",0,1)
 local nativeWorldModel=CreateClientConVar("crabmeat_tpik_native_worldmodel","1",true,false,"Use the engine SWEP WorldModel attachment instead of a manually placed clone",0,1)
