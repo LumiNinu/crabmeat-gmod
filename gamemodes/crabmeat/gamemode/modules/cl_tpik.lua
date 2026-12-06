@@ -1,21 +1,16 @@
 -- Crabmeat TPIK.
--- The local ViewModel supplies animated hand/finger targets for the body IK.
--- By default Source draws the real SWEP WorldModel, preserving its authored
--- model/attachment transform. A manually placed clientside clone remains as
--- an opt-in fallback for models that need per-weapon calibration.
+-- The local ViewModel supplies animated wrist/finger targets. The actual
+-- world weapon is placed at the player's anim_attachment_RH, not at a
+-- ViewModel weapon_bone (those coordinate systems are not interchangeable).
 local C=Crabmeat
 local enabled=CreateClientConVar("crabmeat_tpik","1",true,false,"Use first person body weapon IK",0,1)
-local nativeWorldModel=CreateClientConVar("crabmeat_tpik_native_worldmodel","1",true,false,"Use the engine SWEP WorldModel attachment instead of a manually placed clone",0,1)
 
 local source,sourcePath,frame,pose,reason,cachedWeapon
 local vmOrigin,vmAngles,vmTransformFrame
 local weaponModels=setmetatable({},{__mode="k"})
--- Match the hand first, as Z-City does. Wrist/Ulna are twist helpers, not the
--- primary grip target; preferring Wrist makes the weapon roll sideways on rigs
--- where the wrist bone has a different local axis from the actual hand.
 local boneNames={
-    R={"ValveBiped.Bip01_R_Hand","ValveBiped.Bip01_R_Wrist"},
-    L={"ValveBiped.Bip01_L_Hand","ValveBiped.Bip01_L_Wrist"}
+    R={"ValveBiped.Bip01_R_Wrist","ValveBiped.Bip01_R_Hand"},
+    L={"ValveBiped.Bip01_L_Wrist","ValveBiped.Bip01_L_Hand"}
 }
 local oneHand={weapon_pistol=true,weapon_357=true,weapon_crowbar=true,weapon_stunstick=true,weapon_frag=true}
 
@@ -148,28 +143,6 @@ local function ensureWeaponModel(wep,ply)
     return state
 end
 
--- Let Source render the actual SWEP entity for the local first-person body.
--- The old path cloned WorldModel and guessed its origin/angles from the player
--- hand attachment. That bypassed the weapon entity's own model/attachment
--- transform and was the source of the sideways shotgun/rifle orientation.
-local function ensureNativeWorldModel(wep,ply)
-    local state=weaponModels[ply]
-    if state and state.weapon~=wep then
-        restoreWorldModel(ply)
-        state=nil
-    end
-    if state and state.native then
-        if wep.SetNoDraw then wep:SetNoDraw(false) end
-        return state
-    end
-    if state then restoreWorldModel(ply) end
-    local originalNoDraw=wep.GetNoDraw and wep:GetNoDraw() or false
-    state={weapon=wep,noDraw=originalNoDraw,native=true}
-    weaponModels[ply]=state
-    if wep.SetNoDraw then wep:SetNoDraw(false) end
-    return state
-end
-
 local function unavailable(ply,message)
     reason=message
     if IsValid(ply) then restoreWorldModel(ply) end
@@ -227,17 +200,12 @@ local function prepare(ply)
         return unavailable(ply,"two-hand ViewModel has no left wrist")
     end
 
-    local state
-    if nativeWorldModel:GetBool() then
-        state=ensureNativeWorldModel(wep,ply)
-    else
-        state=ensureWeaponModel(wep,ply)
-    end
+    local state=ensureWeaponModel(wep,ply)
     if not state then return unavailable(ply,reason or "WorldModel unavailable") end
 
     reason="active"
     pose={weapon=wep,rp=rp,ra=ra,lp=lp,la=la,rid=rid,lid=lid,
-        viewModel=vm,worldModel=state.model,nativeWorldModel=state.native==true}
+        viewModel=vm,worldModel=state.model}
     return pose
 end
 
@@ -308,16 +276,8 @@ function C.ApplyWeaponTPIK(ply)
         if leftAng then fingers(ply,"L",p.lid,leftAng) end
     end
 
-    -- The default path leaves weapon placement to Source. This preserves the
-    -- SWEP model's authored grip/attachment transform instead of guessing it
-    -- from the player's wrist. The manual clone remains available for A/B tests.
-    if nativeWorldModel:GetBool() then
-        p.weaponAnchor="native SWEP attachment"
-        p.worldPos,p.worldAng=nil,nil
-        return
-    end
-
-    -- Legacy fallback for models that explicitly need manual calibration.
+    -- Use the player's real right-hand attachment for the WorldModel pivot.
+    -- Do not infer this from SWEP:GetPos(): that is not the rendered grip point.
     local pos,ang,anchor=playerWeaponAnchor(ply)
     if not pos then pos,ang,anchor=actual,actualAng,"solved wrist fallback" end
     p.worldPos,p.worldAng=offsetWeapon(pos,ang)
@@ -351,14 +311,7 @@ local function drawWeaponForPlayer(ply)
         return
     end
     local p=prepare(ply)
-    if not p then return end
-    if p.nativeWorldModel then
-        -- The engine draws the real SWEP WorldModel with its own attachment
-        -- transform. Keep it visible and do not draw a second clientside copy.
-        if IsValid(p.weapon) and p.weapon.SetNoDraw then p.weapon:SetNoDraw(false) end
-        return
-    end
-    if not IsValid(p.worldModel) then return end
+    if not p or not IsValid(p.worldModel) then return end
     local pos,ang=p.worldPos,p.worldAng
     if not pos or not ang then
         pos,ang=playerWeaponAnchor(ply)
@@ -403,8 +356,7 @@ concommand.Add("crabmeat_tpik_debug",function()
     local transform=C.GetTPIKViewModelTransform()
     print("[Crabmeat TPIK] "..tostring(ok).." | "..tostring(reason)
         .." | weapon="..tostring(ply:GetNWString("CrabmeatEquipped",""))
-        .." | world="..tostring(state and (state.native and "native SWEP model" or state.path))
-        .." | nativeWM="..tostring(nativeWorldModel:GetBool())
+        .." | world="..tostring(state and state.path)
         .." | anchor="..tostring(pose and pose.weaponAnchor or "waiting for body pose")
         .." | source="..tostring(sourcePath)
         .." | wrist="..tostring(pose and (pose.rid or "none"))
