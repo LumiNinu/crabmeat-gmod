@@ -6,7 +6,7 @@ local enabled=CreateClientConVar("crabmeat_tpik","1",true,false,"Use first perso
 
 local source,sourcePath,frame,pose,reason
 local weaponModel,weaponModelPath,weaponModelWeapon
-local hiddenPlayer
+local hiddenWeapon,hiddenWeaponNoDraw
 local cachedWeapon
 local vmOrigin,vmAngles,vmTransformFrame
 local boneNames={
@@ -24,8 +24,12 @@ local weaponYaw=CreateClientConVar("crabmeat_tpik_weapon_yaw","0",true,false,"TP
 local weaponRoll=CreateClientConVar("crabmeat_tpik_weapon_roll","0",true,false,"TPIK weapon local roll",-180,180)
 
 local function restoreWorldModel()
-    if IsValid(hiddenPlayer) then hiddenPlayer:DrawWorldModel(true) end
-    hiddenPlayer=nil
+    -- Hide only this client's active weapon entity; restore its previous
+    -- NoDraw state when TPIK stops or the player switches weapons.
+    if IsValid(hiddenWeapon) and hiddenWeapon.SetNoDraw then
+        hiddenWeapon:SetNoDraw(hiddenWeaponNoDraw==true)
+    end
+    hiddenWeapon,hiddenWeaponNoDraw=nil,nil
     if IsValid(weaponModel) then weaponModel:Remove() end
     weaponModel,weaponModelPath,weaponModelWeapon=nil,nil,nil
 end
@@ -84,11 +88,9 @@ local function copyViewModelState(vm)
 end
 
 local function ensureWeaponModel(wep,ply)
-    if hiddenPlayer~=ply then
-        if IsValid(hiddenPlayer) then hiddenPlayer:DrawWorldModel(true) end
-        hiddenPlayer=nil
-        if IsValid(weaponModel) then weaponModel:Remove() end
-        weaponModel,weaponModelPath,weaponModelWeapon=nil,nil,nil
+    if hiddenWeapon~=wep then
+        -- Restore the previous SWEP before attaching the new local model.
+        restoreWorldModel()
     end
     local path=wep.WorldModel
     if not isstring(path) or path=="" or path=="models/error.mdl" then path=wep:GetModel() end
@@ -113,14 +115,17 @@ local function ensureWeaponModel(wep,ply)
         local scale=wep:GetModelScale()
         if isnumber(scale) and scale>0 then weaponModel:SetModelScale(scale) end
     end
-    hiddenPlayer=ply
-    hiddenPlayer:DrawWorldModel(false)
+    if hiddenWeapon~=wep then
+        hiddenWeapon=wep
+        hiddenWeaponNoDraw=wep.GetNoDraw and wep:GetNoDraw() or false
+    end
+    wep:SetNoDraw(true)
     return true
 end
 
 local function unavailable(ply,message)
     reason=message
-    if hiddenPlayer==ply then restoreWorldModel() end
+    if IsValid(hiddenWeapon) then restoreWorldModel() end
     return nil
 end
 
@@ -270,7 +275,7 @@ end)
 hook.Add("Think","Crabmeat.TPIKCleanup",function()
     local ply=LocalPlayer()
     local p=IsValid(ply) and prepare(ply)
-    if not p and (IsValid(source) or hiddenPlayer or IsValid(weaponModel)) then
+    if not p and (IsValid(source) or IsValid(hiddenWeapon) or IsValid(weaponModel)) then
         removeSource()
     end
 end)
