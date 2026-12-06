@@ -1,4 +1,4 @@
-# Crabmeat - GMod v0.1.18
+# Crabmeat - GMod v0.1.19
 
 Самостоятельный экспериментальный режим Garry's Mod, вдохновлённый механикой Crabmeat. Не связан с HS2. Оригинальные модели, звуки, карты и код Crabmeat не включены.
 
@@ -127,3 +127,8 @@
 - Restored the weapon's position/orientation from the player's actual anim_attachment_RH after the arm solve. Removed the invalid assumption that SWEP:GetPos()/GetAngles() describe the rendered grip pivot.
 - Kept local-player-only clientside WorldModel drawing; remote players use native engine SWEP rendering. Preserved original NoDraw when the WorldModel path changes. Added target/pivot details to crabmeat_tpik_debug.
 - This is a corrective code rollback of the v0.1.16/0.1.17 grip experiment. Needs in-game validation for pistol, shotgun and remote players; no GMod runtime test was performed.
+
+
+## v0.1.19
+- One-handed weapons no longer solve the support arm toward the ViewModel's idle left-hand pose. The left arm is solved only for two-handed weapons; the flashlight's own left-hand IK remains a separate later pass.
+- Removed the unnecessary SWEP UseHands override from the TPIK adapter; hand targets come from the copied ViewModel animation source.

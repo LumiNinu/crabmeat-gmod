@@ -169,7 +169,6 @@ local function prepare(ply)
     end
     local hold=C.WeaponHoldTypes and C.WeaponHoldTypes[selected]
     if hold and wep.SetHoldType and wep.HoldType~=hold then wep:SetHoldType(hold) end
-    wep.UseHands=true
     local vm=ply:GetViewModel()
     if not IsValid(vm) then return unavailable(ply,"missing ViewModel") end
     local path=vm:GetModel()
@@ -270,7 +269,7 @@ function C.ApplyWeaponTPIK(ply)
     -- The support hand must keep the same relative grip offset from the
     -- solved right wrist. Transforming both c_hands targets independently
     -- sends the left arm to a different world-space pose on many rigs.
-    if p.lp and not ply:GetNWBool("CrabmeatLightRaised",false) then
+    if p.lp and not oneHand[p.weapon:GetClass()] and not ply:GetNWBool("CrabmeatLightRaised",false) then
         local relative,rotation=WorldToLocal(p.lp*scale,p.la,p.rp*scale,p.ra)
         local lp,la=LocalToWorld(relative,rotation,actual,actualAng)
         local _,leftAng=C.SolveArm(ply,1,lp,"L",la)
