@@ -4,7 +4,9 @@ local enabled=CreateClientConVar("crabmeat_body","1",true,false,"Show first pers
 local hidden=Vector(0.001,0.001,0.001)
 local restoreScales, hiddenPlayer, hiddenModel
 local reach, bodyYaw
-local cachedEye,cachedModel
+local eyeFrame,eyeModel,eyeOffset
+local cachedRigModel,cachedHeadBones,rigSupported
+local viewModelFallback=false
 local eyeClearance=CreateClientConVar("crabmeat_eye_clearance","2",true,false,"Small forward clearance from eye attachment",0,6)
 local function restore()
     if IsValid(hiddenPlayer) and restoreScales and hiddenPlayer:GetModel()==hiddenModel then
@@ -16,23 +18,107 @@ local function active(ply)
     return enabled:GetBool() and IsValid(ply) and ply==LocalPlayer() and ply:Alive()
         and not ply:InVehicle() and GetViewEntity()==ply
 end
+local function updateRig(ply)
+    local model=ply:GetModel()
+    if model==cachedRigModel then return end
+    ply:SetupBones()
+    if ply:GetBoneCount()<=0 then return end
+    cachedRigModel=model
+    cachedHeadBones={}
+    eyeFrame,eyeModel,eyeOffset=nil,nil,nil
+    viewModelFallback=false
+    local head=ply:LookupBone("ValveBiped.Bip01_Head1")
+    local neck=ply:LookupBone("ValveBiped.Bip01_Neck1")
+    rigSupported=head~=nil
+    local seen={}
+    local function add(id)
+        if id==nil or seen[id] then return end
+        seen[id]=true
+        cachedHeadBones[#cachedHeadBones+1]=id
+        for _,child in ipairs(ply:GetChildBones(id) or {}) do add(child) end
+    end
+    add(head)
+    if neck~=nil and not seen[neck] then cachedHeadBones[#cachedHeadBones+1]=neck; seen[neck]=true end
+    -- Many workshop models use extra hair/ear bones outside the ValveBiped head tree.
+    for id=0,ply:GetBoneCount()-1 do
+        local name=string.lower(ply:GetBoneName(id) or "")
+        local ear=name:match("^ear") or name:match("[_. %-]ear") or name:match("ear[_. %-]") or name:match("ear%d")
+        if ear or name:find("hair",1,true) or name:find("horn",1,true)
+            or name:find("antenna",1,true) then
+            add(id)
+        end
+    end
+end
+
+local function readEyes(ply)
+    updateRig(ply)
+    local model=ply:GetModel()
+    if eyeFrame==FrameNumber() and eyeModel==model and eyeOffset then
+        return ply:GetPos()+eyeOffset
+    end
+    eyeFrame,eyeModel=FrameNumber(),model
+    ply:SetupBones()
+    local pos=ply:GetPos()
+    local height=ply:GetNWFloat("CrabmeatEyeHeight",0)
+    if height<=0 then height=C.ModelEyeHeight(ply) end
+    local eye=pos+Vector(0,0,height)
+    local id=ply:LookupAttachment("eyes")
+    local att=id and id>0 and ply:GetAttachment(id)
+    local function plausible(point)
+        if not point then return false end
+        local d=point-pos
+        return d.z>=6 and d.z<=height+24 and d.x*d.x+d.y*d.y<=32^2
+    end
+    if att and plausible(att.Pos) then eye=att.Pos
+    else
+        local head=ply:LookupBone("ValveBiped.Bip01_Head1")
+        local mat=head~=nil and ply:GetBoneMatrix(head)
+        local p=mat and mat:GetTranslation()
+        if plausible(p) then eye=p+Vector(0,0,math.max(1,height*0.04)) end
+    end
+    eyeOffset=eye-pos
+    return eye
+end
+
 function C.BodyCameraOrigin(ply,base,angles)
     if not active(ply) then return base end
-    local eye=base
-    if cachedEye and cachedModel==ply:GetModel() and cachedEye:DistToSqr(base)<28^2 then
-        eye=cachedEye
-    end
+    -- Sample even when the player is outside the render frustum (looking up).
+    -- Never keep a previous model's cached attachment or clamp to human height.
+    local eye=readEyes(ply)
     local yaw=Angle(0,angles.y,0)
     local desired=eye+yaw:Forward()*eyeClearance:GetFloat()
-    local delta=desired-base
-    if delta:LengthSqr()>23^2 then desired=base+delta:GetNormalized()*23 end
-    local tr=util.TraceHull({start=base,endpos=desired,mins=Vector(-2,-2,-2),maxs=Vector(2,2,2),filter=ply,mask=MASK_SOLID})
+    local start=ply:GetPos()+Vector(0,0,ply:GetNWFloat("CrabmeatEyeHeight",ply:GetViewOffset().z))
+    local tr=util.TraceHull({start=start,endpos=desired,mins=Vector(-1,-1,-1),maxs=Vector(1,1,1),filter=ply,mask=MASK_SOLID})
     if tr.StartSolid then return base end
     return tr.HitPos
 end
 
+function C.UseNativeViewModel(ply,angles)
+    if not active(ply) then return true end
+    updateRig(ply)
+    if not rigSupported then return true end
+    local selected=ply:GetNWString("CrabmeatEquipped","")
+    local wep=ply:GetActiveWeapon()
+    if selected=="" or not IsValid(wep) or wep:GetClass()~=selected then
+        viewModelFallback=false
+        return false
+    end
+    -- Keep native first-person weapon visible above the world arms' useful pitch.
+    -- Hysteresis prevents flicker near the transition.
+    local pitch=angles and angles.p or 0
+    if viewModelFallback then viewModelFallback=pitch< -15
+    else viewModelFallback=pitch< -23 end
+    return viewModelFallback
+end
+
+function C.ShouldRenderBody(ply,angles)
+    return active(ply) and not C.UseNativeViewModel(ply,angles)
+end
+
 hook.Add("ShouldDrawLocalPlayer","Crabmeat.NativeBody",function(ply)
-    if active(ply) then return true end
+    if ply==LocalPlayer() then
+        return C.ShouldRenderBody(ply,C.GetViewAngle and C.GetViewAngle() or ply:EyeAngles())
+    end
 end)
 
 net.Receive("CrabmeatReach",function()
@@ -107,7 +193,8 @@ local function solveArm(ply,weight,goal)
 end
 
 hook.Add("PrePlayerDraw","Crabmeat.BodyPose",function(ply)
-    if not active(ply) then return end
+    if not C.ShouldRenderBody(ply,C.GetViewAngle and C.GetViewAngle() or ply:EyeAngles()) then return end
+    updateRig(ply)
     local vel=ply:GetVelocity()
     vel.z=0
     local wanted=C.GetFacingYaw() or ply:EyeAngles().y
@@ -117,20 +204,14 @@ hook.Add("PrePlayerDraw","Crabmeat.BodyPose",function(ply)
     ply:SetRenderAngles(Angle(0,bodyYaw,0))
     ply:InvalidateBoneCache()
     ply:SetupBones()
-    local eyes=ply:LookupAttachment("eyes")
-    local attachment=eyes and eyes>0 and ply:GetAttachment(eyes)
-    if attachment and attachment.Pos then cachedEye=attachment.Pos; cachedModel=ply:GetModel() else cachedEye=nil end
     if hiddenPlayer~=ply or hiddenModel~=ply:GetModel() then
         restore()
         hiddenPlayer,hiddenModel,restoreScales=ply,ply:GetModel(),{}
     end
     -- Hide neck as well as head. The real model is restored immediately after rendering.
-    for _,name in ipairs({"ValveBiped.Bip01_Head1","ValveBiped.Bip01_Neck1"}) do
-        local id=ply:LookupBone(name)
-        if id~=nil then
-            if not restoreScales[id] then restoreScales[id]=ply:GetManipulateBoneScale(id) end
-            ply:ManipulateBoneScale(id,hidden)
-        end
+    for _,id in ipairs(cachedHeadBones or {}) do
+        if not restoreScales[id] then restoreScales[id]=ply:GetManipulateBoneScale(id) end
+        ply:ManipulateBoneScale(id,hidden)
     end
     ply:InvalidateBoneCache()
     ply:SetupBones()
@@ -154,5 +235,7 @@ hook.Add("ShutDown","Crabmeat.BodyShutdown",restore)
 hook.Add("OnReloaded","Crabmeat.BodyReload",restore)
 
 hook.Add("PreDrawPlayerHands","Crabmeat.HideDuplicateHands",function(hands,vm,ply)
-    if ply==LocalPlayer() and (enabled:GetBool() or ply:GetNWString("CrabmeatEquipped","")=="") then return true end
+    if ply~=LocalPlayer() then return end
+    if ply:GetNWString("CrabmeatEquipped","")=="" then return true end
+    if not C.UseNativeViewModel(ply,C.GetViewAngle and C.GetViewAngle() or ply:EyeAngles()) then return true end
 end)

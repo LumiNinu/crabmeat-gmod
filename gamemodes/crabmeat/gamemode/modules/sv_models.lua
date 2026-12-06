@@ -6,6 +6,20 @@ function C.ApplyPlayerModel(ply)
     if not util.IsValidModel(model) then model=fallback end
     ply:SetModel(model)
     if ply.SetupHands then ply:SetupHands() end
+    -- Recalibrate on every model change and after the engine has rebuilt the skeleton.
+    local function calibrate()
+        if not IsValid(ply) or string.lower(ply:GetModel() or "")~=string.lower(model) then return end
+        if ply.InvalidateBoneCache then ply:InvalidateBoneCache() end
+        if ply.SetupBones then ply:SetupBones() end
+        local height=C.ModelEyeHeight(ply)
+        ply:SetNWFloat("CrabmeatEyeHeight",height)
+        local offset=Vector(0,0,height)
+        ply:SetViewOffset(offset)
+        ply:SetViewOffsetDucked(Vector(0,0,math.min(height,28)))
+        if ply.SetCurrentViewOffset then ply:SetCurrentViewOffset(offset) end
+    end
+    calibrate()
+    timer.Simple(0.15,calibrate)
 end
 net.Receive("CrabmeatModel",function(_,ply)
     if not ply:Alive() or (ply.CrabmeatNextModel or 0)>CurTime() then return end

@@ -6,7 +6,7 @@ DeriveGamemode("base")
 
 Crabmeat = Crabmeat or {}
 local C = Crabmeat
-C.Version = "0.1.6"
+C.Version = "0.1.7"
 C.Speed = 115
 C.Reach = 85
 C.DoorReach = 33
@@ -64,6 +64,33 @@ function C.IsInteractive(ent)
     if not IsValid(ent) or ent:IsWorld() then return false end
     local class = ent:GetClass()
     return C.Items[class] ~= nil or C.AmmoBoxes[class] ~= nil or C.Usable[class] == true or C.IsGroundWeapon(ent)
+end
+
+-- Model height must be independent of the standard 64-unit eye offset.
+-- Keep the measured height within safe standing hull limits; no hull/scale changes.
+function C.ModelEyeHeight(ply)
+    local mins,maxs=ply:GetModelBounds()
+    local modelScale=math.max(ply:GetModelScale(),0.05)
+    local height=72
+    if mins and maxs and maxs.z>mins.z then height=(maxs.z-mins.z)*modelScale end
+    local fallback=math.Clamp(height*0.88,12,70)
+    local pos=ply:GetPos()
+    local eyes=ply:LookupAttachment("eyes")
+    local att=eyes and eyes>0 and ply:GetAttachment(eyes)
+    local function validPoint(point)
+        if not point then return false end
+        local d=point-pos
+        return d.z>=8 and d.z<=math.max(height*1.35,76)
+            and d.x*d.x+d.y*d.y<=math.max(24,height*0.45)^2
+    end
+    if att and validPoint(att.Pos) then return math.Clamp(att.Pos.z-pos.z,8,70) end
+    local head=ply:LookupBone("ValveBiped.Bip01_Head1")
+    if head~=nil then
+        local mat=ply:GetBoneMatrix(head)
+        local point=mat and mat:GetTranslation()
+        if validPoint(point) then return math.Clamp(point.z-pos.z+height*0.045,8,70) end
+    end
+    return fallback
 end
 
 function C.CursorTrace(ply, direction, origin)

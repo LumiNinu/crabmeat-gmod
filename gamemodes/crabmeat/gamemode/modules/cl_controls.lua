@@ -300,7 +300,8 @@ hook.Add("CalcView", "Crabmeat.FirstPerson", function(ply, pos, angles, fov)
     if show and show:GetBool() and C.BodyCameraOrigin then origin=C.BodyCameraOrigin(ply,pos,viewAngle) end
     -- The same head-relative camera is kept in aiming mode to avoid a body-clipping jump.
     C.CameraOrigin=origin
-    return {origin = origin, angles = viewAngle, fov = fov, znear = 3, drawviewer = show and show:GetBool() or false}
+    local drawBody=show and show:GetBool() and (not C.ShouldRenderBody or C.ShouldRenderBody(ply,viewAngle))
+    return {origin = origin, angles = viewAngle, fov = fov, znear = 2, drawviewer = drawBody or false}
 end)
 
 hook.Add("PlayerBindPress", "Crabmeat.BlockBinds", function(ply, bind)
@@ -319,6 +320,20 @@ hook.Add("ShutDown", "Crabmeat.ReleaseCursor", function() gui.EnableScreenClicke
 
 hook.Add("PreDrawViewModel","Crabmeat.HideUnusedViewModel",function(vm,ply,wep)
     if ply~=LocalPlayer() then return end
-    local show=GetConVar("crabmeat_body")
-    if (show and show:GetBool()) or ply:GetNWString("CrabmeatEquipped","")=="" then return true end
+    local selected=ply:GetNWString("CrabmeatEquipped","")
+    if selected=="" or not IsValid(wep) or wep:GetClass()~=selected then return true end
+    if C.UseNativeViewModel and not C.UseNativeViewModel(ply,viewAngle or ply:EyeAngles()) then return true end
+end)
+
+-- Native viewmodel fallback follows the actual camera, not a stale model bone.
+-- Preserve the engine's local bob/offset and aiming direction.
+hook.Add("CalcViewModelView","Crabmeat.CameraWeaponFallback",function(wep,vm,oldPos,oldAng,pos,ang)
+    local ply=LocalPlayer()
+    if not IsValid(ply) or not IsValid(wep) or not C.CameraOrigin or not viewAngle then return end
+    if not C.UseNativeViewModel or not C.UseNativeViewModel(ply,viewAngle) then return end
+    if ply:GetNWString("CrabmeatEquipped","")~=wep:GetClass() then return end
+    if not C.WeaponClasses[wep:GetClass()] then return end
+    local offset,rotation=WorldToLocal(pos,ang,oldPos,oldAng)
+    local direction=C.Aiming and aimDirection and aimDirection:Angle() or viewAngle
+    return LocalToWorld(offset,rotation,C.CameraOrigin,direction)
 end)
