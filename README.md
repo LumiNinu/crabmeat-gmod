@@ -1,4 +1,4 @@
-# Crabmeat - GMod v0.1.14
+# Crabmeat - GMod v0.1.15
 
 Самостоятельный экспериментальный режим Garry's Mod, вдохновлённый механикой Crabmeat. Не связан с HS2. Оригинальные модели, звуки, карты и код Crabmeat не включены.
 
@@ -102,3 +102,7 @@
 - В источнике ViewModel кисть ищется по Wrist прежде Hand, как в типичных ValveBiped-ригах, чтобы IK не цеплялся за родительскую кость вместо запястья.
 - Отрисовка WorldModel переведена на состояние для каждого игрока: скрывается только соответствующий клиентский SWEP и восстанавливается его исходный NoDraw при смене оружия/смерти/очистке. Для удалённых игроков модель также привязана к правой кисти.
 - Команда crabmeat_tpik_debug теперь показывает выбранный attachment, модель WorldModel и кость запястья. Нужна проверка в GMod, особенно двухручного shotgun и нестандартных playermodel.
+
+
+## v0.1.15
+- TPIK weapon model state is cached per player and the native SWEP model is hidden before the render pass for remote players as well, preventing duplicate meshes. Original NoDraw is retained even if the WorldModel path changes while equipped.

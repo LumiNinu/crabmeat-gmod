@@ -5,7 +5,7 @@
 local C=Crabmeat
 local enabled=CreateClientConVar("crabmeat_tpik","1",true,false,"Use first person body weapon IK",0,1)
 
-local source,sourcePath,frame,pose,reason
+local source,sourcePath,frame,pose,reason,cachedWeapon
 local vmOrigin,vmAngles,vmTransformFrame
 local weaponModels=setmetatable({},{__mode="k"})
 local boneNames={
@@ -41,7 +41,7 @@ end
 local function removeSource()
     restoreAllWorldModels()
     if IsValid(source) then source:Remove() end
-    source,sourcePath,frame,pose=nil,nil,nil,nil
+    source,sourcePath,frame,pose,cachedWeapon=nil,nil,nil,nil,nil
     vmOrigin,vmAngles,vmTransformFrame=nil,nil,nil
 end
 
@@ -113,6 +113,12 @@ local function ensureWeaponModel(wep,ply)
         return nil
     end
     if not state or not IsValid(state.model) or state.path~=path then
+        local originalNoDraw
+        if state and state.weapon==wep then
+            originalNoDraw=state.noDraw
+        else
+            originalNoDraw=wep.GetNoDraw and wep:GetNoDraw() or false
+        end
         if state and IsValid(state.model) then state.model:Remove() end
         local model=ClientsideModel(path,RENDERGROUP_OPAQUE)
         if not IsValid(model) then
@@ -121,7 +127,7 @@ local function ensureWeaponModel(wep,ply)
             return nil
         end
         model:SetNoDraw(true)
-        state={model=model,path=path,weapon=wep,noDraw=wep.GetNoDraw and wep:GetNoDraw() or false}
+        state={model=model,path=path,weapon=wep,noDraw=originalNoDraw}
         weaponModels[ply]=state
     end
     if wep.GetSkin then state.model:SetSkin(wep:GetSkin()) end
@@ -333,6 +339,19 @@ hook.Add("Think","Crabmeat.TPIKCleanup",function()
             if IsValid(source) then source:Remove() end
             source,sourcePath,frame,pose=nil,nil,nil,nil
             vmOrigin,vmAngles,vmTransformFrame=nil,nil,nil
+        end
+    end
+    -- Hide remote players' stock weapon entities before their draw pass too,
+    -- so the hand-attached client model never appears on top of a duplicate.
+    for _,owner in ipairs(player.GetAll()) do
+        if owner~=ply and owner:Alive() then
+            local selected=owner:GetNWString("CrabmeatEquipped","")
+            local wep=owner:GetActiveWeapon()
+            if selected~="" and C.WeaponClasses[selected] and IsValid(wep) and wep:GetClass()==selected then
+                ensureWeaponModel(wep,owner)
+            else
+                restoreWorldModel(owner)
+            end
         end
     end
     for owner,state in pairs(weaponModels) do
