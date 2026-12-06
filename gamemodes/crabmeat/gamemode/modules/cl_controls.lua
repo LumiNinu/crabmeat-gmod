@@ -15,7 +15,7 @@ C.Aiming=false
 C.AimHoldTime=0.22
 local savedX, savedY = 0.5, 0.5
 local lastMoveID
-local lastClickTime,lastClickX,lastClickY=0,0,0
+local lastClickTime=-10
 local motionLast,motionNext,lastJump,lastDrop=false,0,false,false
 local anchorYaw, targetYaw, anchorPitch, lookYaw, lookPitch
 C.TurnEdge = 0.075
@@ -86,6 +86,7 @@ end
 function C.SetInventory(open)
     if C.InventoryOpen == open then return end
     C.InventoryOpen = open
+    lastClickTime=-10
     net.Start("CrabmeatMenu")
     net.WriteBool(open)
     net.SendToServer()
@@ -156,6 +157,7 @@ local function setAim(on)
     aimDirection=nil
     aimTurnPress=false
     if on then
+        lastClickTime=-10
         rightConsumed=true
         net.Start("CrabmeatStop")
         net.SendToServer()
@@ -194,6 +196,7 @@ hook.Add("Think", "Crabmeat.MouseInput", function()
         C.InventoryOpen = false
         viewAngle = nil
         lastMoveID = nil
+        lastClickTime=-10
         savedX, savedY = 0.5, 0.5
         lastLeft, lastRight = left, right
         return
@@ -203,6 +206,7 @@ hook.Add("Think", "Crabmeat.MouseInput", function()
         gui.EnableScreenClicker(enabled)
         if not enabled then
             setAim(false)
+            lastClickTime=-10
             rightStart=nil
             rightConsumed=false
             C.SetInventory(false)
@@ -280,17 +284,18 @@ hook.Add("Think", "Crabmeat.MouseInput", function()
         else
             local direction = C.GetTurnDirection(x)
             if direction ~= 0 then
+                lastClickTime=-10
                 turn(direction)
             else
                 net.Start("CrabmeatClick")
                 net.WriteNormal(gui.ScreenToVector(x, y))
                 net.WriteVector(C.CameraOrigin or ply:EyePos())
                 local now=RealTime()
-                local running=not input.IsKeyDown(KEY_SPACE) and now-lastClickTime<=0.32 and (x-lastClickX)^2+(y-lastClickY)^2<=80^2
+                local running=not input.IsKeyDown(KEY_SPACE) and now-lastClickTime<=0.48
                 net.WriteBool(running)
                 net.WriteBool(input.IsKeyDown(KEY_SPACE))
                 net.SendToServer()
-                lastClickTime,lastClickX,lastClickY=now,x,y
+                lastClickTime=running and -10 or now
             end
         end
     end
@@ -307,6 +312,9 @@ function C.GetFacingYaw()
 end
 function C.GetViewAngle()
     return viewAngle
+end
+function C.GetAimDirection()
+    return aimDirection
 end
 
 hook.Add("CreateMove", "Crabmeat.CameraCommand", function(cmd)

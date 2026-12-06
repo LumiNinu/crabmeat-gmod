@@ -77,7 +77,7 @@ local function beginMove(ply, goal, ent, localHit, running, jumping)
     ply.CrabmeatRoute = {
         goal = goal, entity = ent, localHit = localHit,
         sample = ply:GetPos(), nextCheck = CurTime() + 0.9,
-        jumping=jumping,
+        jumping=jumping, started=CurTime(),
         expires = CurTime() + 20
     }
     ply:SetNW2Vector("CrabmeatGoal", goal)
@@ -102,9 +102,22 @@ net.Receive("CrabmeatClick", function(_, ply)
     if not ply:Alive() or ply.CrabmeatInventoryOpen or ply:GetMoveType() ~= MOVETYPE_WALK then return end
     local aim=ply.CrabmeatAimInput
     if aim and aim.aim and aim.untilTime>CurTime() then return end
-    if (ply.CrabmeatNextClick or 0) > CurTime() then return end
-    ply.CrabmeatNextClick = CurTime() + 0.12
-    if direction:LengthSqr() < 0.8 or direction:Dot(ply:EyeAngles():Forward()) < 0.30 then return end
+    if direction:LengthSqr()<0.8 then return end
+    local now=CurTime()
+    local route=ply.CrabmeatRoute
+    -- A double click promotes the already validated path. Do not retrace
+    -- from the newly turning camera or stop/restart the route on click #2.
+    if running and not jumping and route and now-(route.started or 0)<=0.65
+        and not ply:GetNWBool("CrabmeatRunning",false) then
+        if not IsValid(ply:GetNWEntity("CrabmeatCarried")) then
+            ply:SetNWBool("CrabmeatRunning",true)
+            route.expires=now+20
+        end
+        return
+    end
+    if (ply.CrabmeatNextClick or 0)>now then return end
+    ply.CrabmeatNextClick=now+0.07
+    if direction:Dot(ply:EyeAngles():Forward())<0.30 then return end
     C.Stop(ply)
     local eye=ply:EyePos()
     if origin:DistToSqr(eye)>24^2 then origin=eye end

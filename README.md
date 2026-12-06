@@ -1,4 +1,4 @@
-# Crabmeat - GMod v0.1.10
+# Crabmeat - GMod v0.1.11
 
 Самостоятельный экспериментальный режим Garry's Mod, вдохновлённый механикой Crabmeat. Не связан с HS2. Оригинальные модели, звуки, карты и код Crabmeat не включены.
 
@@ -84,3 +84,9 @@
 - First-person left arm now uses the existing two-link IK with wrist rotation toward the flashlight direction. Grip offsets and angles are adjustable using crabmeat_flashlight_grip_x/y/z, crabmeat_flashlight_grip_pitch/yaw/roll; fallback lens axis crabmeat_flashlight_beam_yaw/pitch; brightness crabmeat_flashlight_brightness. Visual defaults require in-game calibration on the specific model.
 - Physical carry keeps VPHYSICS with motion disabled, updates both entity and PhysObj transforms and explicitly restores the last held position and orientation before enabling physics on drop. Multi-body props excluded. The original entity and its map logic are retained.
 - GMod runtime not available for verification; check hand alignment, beam orientation, F, flicker, dropping a moved prop, and model changes.
+
+## v0.1.11
+- Двойной ЛКМ: окно 0.48 сек, без сравнения экранных координат (камера может повернуться после первого клика). Второй клик ускоряет уже проверенный сервером маршрут, не пересоздавая его по новому лучу. IN_SPEED восстанавливается после фильтрации команд и в SetupMove; скорость 220 вместо 115, HUD RUN. Приседание и перенос предмета ограничивают бег.
+- Первый независимый адаптер TPIK: скрытая копия активного ViewModel служит источником анимированных костей, перенос положения и поворота кистей/пальцев на тело с двухзвенным IK, поддерживающая рука следует за хватом. Штатная мировая модель оружия (только геометрия оружия) остаётся привязанной к игроку движком; сам ViewModel и его руки не рисуются при работающем TPIK. Фонарь имеет приоритет левой руки. TPIK локальный, не сетевой.
+- Стандартное HL2-оружие включено в адаптер, если у моделей есть нужные кости; сторонние SWEP должны явно объявить CrabmeatTPIKCompatible=true после проверки. При отсутствии костей/поддержки — старый ViewModel при удержании ПКМ. Команды crabmeat_tpik 0/1 и crabmeat_tpik_debug. Визуальный хват, позицию оружейного меша и синхронизацию анимаций нужно проверить в GMod; не универсальная интеграция Z-City/ARC9/TFA.
+- Изучены Z-City lua/homigrad/cl_tpik.lua (MainTPIKFunction, DoTPIK, итерационный IK) и lua/weapons/weapon_tpik_base.lua (SetHandPos). Код написан самостоятельно, исходники Z-City не копировались. https://github.com/uzelezz123/Z-City (AGPL-3.0).

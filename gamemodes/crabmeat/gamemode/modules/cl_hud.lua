@@ -330,6 +330,7 @@ hook.Add("HUDPaint", "Crabmeat.HUD", function()
                 ring(point.x, point.y, pulse, bright)
             end
         end
+        if C.IsRunning(ply) then draw.SimpleTextOutlined("RUN", "DermaDefaultBold", w/2,h-48,bright,TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER,1,ink) end
         draw.SimpleTextOutlined(IsValid(ply:GetNWEntity("CrabmeatCarried")) and "G - Put down" or "RMB - Inventory   |   Double click - Run   |   Ctrl / Space", "DermaDefault", w / 2, h - 28,
             bright, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP, 1, ink)
     end

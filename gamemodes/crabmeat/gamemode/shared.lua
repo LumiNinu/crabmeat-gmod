@@ -6,7 +6,7 @@ DeriveGamemode("base")
 
 Crabmeat = Crabmeat or {}
 local C = Crabmeat
-C.Version = "0.1.10"
+C.Version = "0.1.11"
 C.Speed = 115
 C.RunSpeed = 220
 C.CrouchSpeed = 65
@@ -126,6 +126,11 @@ function C.ClearMove(mv)
     mv:SetUpSpeed(0)
 end
 
+function C.IsRunning(ply)
+    return ply:GetNW2Bool("CrabmeatMoving",false) and ply:GetNWBool("CrabmeatRunning",false)
+        and not ply:Crouching() and not IsValid(ply:GetNWEntity("CrabmeatCarried"))
+end
+
 -- Shared movement keeps engine collision, stairs and client prediction.
 hook.Add("SetupMove", "Crabmeat.PointMove", function(ply, mv, cmd)
     if not ply:Alive() then return end
@@ -141,11 +146,14 @@ hook.Add("SetupMove", "Crabmeat.PointMove", function(ply, mv, cmd)
     local direction = delta / distance
     local yaw = Angle(0, mv:GetMoveAngles().y, 0)
     local crouch=cmd:KeyDown(IN_DUCK) or ply:Crouching()
-    local running=ply:GetNWBool("CrabmeatRunning",false) and not IsValid(ply:GetNWEntity("CrabmeatCarried"))
+    local running=C.IsRunning(ply) and not crouch
     local cap=crouch and C.CrouchSpeed or (running and C.RunSpeed or C.Speed)
     local speed=math.min(cap, math.max(32,distance*7))
-    mv:SetMaxSpeed(cap)
+    local buttons=bit.band(mv:GetButtons(),bit.bnot(IN_SPEED))
+    if running then buttons=bit.bor(buttons,IN_SPEED) end
+    mv:SetButtons(buttons)
     mv:SetMaxClientSpeed(cap)
+    mv:SetMaxSpeed(cap)
     mv:SetForwardSpeed(direction:Dot(yaw:Forward()) * speed)
     mv:SetSideSpeed(direction:Dot(yaw:Right()) * speed)
 end)
@@ -167,6 +175,7 @@ hook.Add("StartCommand", "Crabmeat.BlockDefaultControls", function(ply, cmd)
         jump=(C.LocalJumpUntil or 0)>RealTime()
     end
     if crouch then cmd:AddKey(IN_DUCK) end
+    if not crouch and C.IsRunning(ply) then cmd:AddKey(IN_SPEED) end
     if jump and not crouch and ply:OnGround() then cmd:AddKey(IN_JUMP) end
     local wep=ply:GetActiveWeapon()
     if not IsValid(wep) or wep:GetClass()==C.EmptyWeapon then return end

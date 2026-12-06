@@ -96,7 +96,8 @@ end
 function C.UseNativeViewModel(ply,angles)
     local selected=ply:GetNWString("CrabmeatEquipped","")
     local wep=ply:GetActiveWeapon()
-    return C.Aiming==true and selected~="" and IsValid(wep) and wep:GetClass()==selected
+    if not C.Aiming or selected=="" or not IsValid(wep) or wep:GetClass()~=selected then return false end
+    return not (C.TPIKAvailable and C.TPIKAvailable(ply))
 end
 
 function C.ShouldRenderBody(ply,angles)
@@ -166,8 +167,8 @@ local function solveArm(ply,weight,goal,side,desiredHandAng)
     local height=math.sqrt(math.max(0,l1*l1-along*along))
     local pole=(q-p)-axis*(q-p):Dot(axis)
     if pole:LengthSqr()<0.01 then
-        local side=Angle(0,bodyYaw or ply:EyeAngles().y,0):Right()*(side=="L" and -1 or 1)+Vector(0,0,-0.5)
-        pole=side-axis*side:Dot(axis)
+        local elbowPole=Angle(0,bodyYaw or ply:EyeAngles().y,0):Right()*(side=="L" and -1 or 1)+Vector(0,0,-0.5)
+        pole=elbowPole-axis*elbowPole:Dot(axis)
     end
     if pole:LengthSqr()<0.01 then return end
     pole:Normalize()
@@ -182,7 +183,9 @@ local function solveArm(ply,weight,goal,side,desiredHandAng)
     mc:SetTranslation(target)
     mc:SetAngles(newAng)
     ply:SetBoneMatrix(c,mc)
+    return target,newAng
 end
+C.SolveArm=solveArm
 
 hook.Add("PrePlayerDraw","Crabmeat.BodyPose",function(ply)
     if not C.ShouldRenderBody(ply,C.GetViewAngle and C.GetViewAngle() or ply:EyeAngles()) then return end
@@ -223,6 +226,7 @@ hook.Add("PrePlayerDraw","Crabmeat.BodyPose",function(ply)
             solveArm(ply,weight,reach.entity:LocalToWorld(reach.point))
         else reach=nil end
     end
+    if not IsValid(carried) and C.ApplyWeaponTPIK then C.ApplyWeaponTPIK(ply) end
     if C.FlashlightHandGoal and not ply:GetNWBool("CrabmeatCarryTwo",false) then
         local goal,ang,weight=C.FlashlightHandGoal(ply)
         if goal and weight and weight>0 then solveArm(ply,weight,goal,"L",ang) end
