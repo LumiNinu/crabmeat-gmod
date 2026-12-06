@@ -25,21 +25,81 @@ function C.SlotAt(x, y)
     end
 end
 
-local function ring(x, y, radius, color)
+local ink = Color(5, 7, 9, 245)
+local bright = Color(255, 255, 255, 255)
+local inactive = Color(190, 195, 199, 235)
+local unit = {}
+for i = 0, 48 do
+    local angle = i * math.pi * 2 / 48
+    unit[i] = {x = math.cos(angle), y = math.sin(angle)}
+end
+
+local function scale()
+    return math.Clamp(ScrH() / 1080, 0.8, 2)
+end
+
+local function band(x, y, radius, thickness, color)
+    local outer, inner = radius + thickness / 2, math.max(0, radius - thickness / 2)
+    draw.NoTexture()
     surface.SetDrawColor(color)
-    for i = 0, 31 do
-        local a, b = i * math.pi / 16, (i + 1) * math.pi / 16
-        surface.DrawLine(x + math.cos(a) * radius, y + math.sin(a) * radius,
-            x + math.cos(b) * radius, y + math.sin(b) * radius)
+    for i = 0, 47 do
+        local a, b = unit[i], unit[i + 1]
+        surface.DrawPoly({
+            {x = x + a.x * outer, y = y + a.y * outer},
+            {x = x + b.x * outer, y = y + b.y * outer},
+            {x = x + b.x * inner, y = y + b.y * inner},
+            {x = x + a.x * inner, y = y + a.y * inner}
+        })
     end
 end
 
+local function ring(x, y, radius, color)
+    local s = scale()
+    band(x, y, radius * s, 8 * s, ink)
+    band(x, y, radius * s, 3 * s, color or bright)
+end
+
 local function foot(x, y)
-    surface.SetDrawColor(white)
-    surface.DrawRect(x - 9, y - 9, 6, 12)
-    surface.DrawRect(x - 8, y + 5, 5, 4)
-    surface.DrawRect(x + 3, y - 14, 6, 12)
-    surface.DrawRect(x + 4, y, 5, 4)
+    local s = scale()
+    -- Two rounded soles and heels, each with a dark silhouette.
+    local function shoe(px, py)
+        draw.RoundedBox(4 * s, px - 2*s, py - 2*s, 12*s, 17*s, ink)
+        draw.RoundedBox(3 * s, px, py, 8*s, 13*s, bright)
+        draw.RoundedBox(2 * s, px - 1*s, py + 14*s, 10*s, 8*s, ink)
+        draw.RoundedBox(2 * s, px + 1*s, py + 16*s, 6*s, 4*s, bright)
+    end
+    shoe(x - 10*s, y - 8*s)
+    shoe(x + 3*s, y - 14*s)
+end
+
+local function arrow(direction, hovered)
+    local s = scale()
+    local x = direction < 0 and 24*s or ScrW() - 24*s
+    local y = ScrH() / 2
+    local tip = x + direction * 7*s
+    local back = x - direction * 6*s
+    local function chevron(thickness, color)
+        draw.NoTexture()
+        surface.SetDrawColor(color)
+        local function segment(ax, ay, bx, by)
+            local dx, dy = bx - ax, by - ay
+            local len = math.sqrt(dx*dx + dy*dy)
+            local nx, ny = -dy / len * thickness / 2, dx / len * thickness / 2
+            surface.DrawPoly({
+                {x = ax - nx, y = ay - ny}, {x = bx - nx, y = by - ny},
+                {x = bx + nx, y = by + ny}, {x = ax + nx, y = ay + ny}
+            })
+        end
+        segment(back, y - 13*s, tip, y)
+        segment(tip, y, back, y + 13*s)
+    end
+    chevron(10*s, ink)
+    chevron(hovered and 5*s or 3*s, hovered and bright or inactive)
+end
+
+local function outlinedText(str, x, y)
+    draw.SimpleTextOutlined(str, "DermaDefaultBold", x, y, bright,
+        TEXT_ALIGN_LEFT, TEXT_ALIGN_TOP, 1, ink)
 end
 
 hook.Add("HUDPaint", "Crabmeat.HUD", function()
@@ -68,23 +128,30 @@ hook.Add("HUDPaint", "Crabmeat.HUD", function()
         text("HEALTH  " .. ply:Health(), 36, h - 93)
         text("ARMOR   " .. ply:Armor(), 36, h - 72, muted)
     else
-        local tr, x, y = C.GetCursorTrace()
-        if tr then
-            if C.IsInteractive(tr.Entity) then
-                ring(x, y, 13, white)
-                local item = C.Items[tr.Entity:GetClass()]
-                text(item and item.name or "Interact", x + 19, y + 8)
-            elseif tr.Hit and not tr.HitSky and tr.HitNormal.z >= 0.65 then
-                foot(x + 10, y + 8)
-            else
-                ring(x, y, 10, muted)
+        local mx = gui.MousePos()
+        local direction = C.GetTurnDirection(mx)
+        arrow(-1, direction == -1)
+        arrow(1, direction == 1)
+        if direction == 0 then
+            local tr, x, y = C.GetCursorTrace()
+            if tr then
+                if C.IsInteractive(tr.Entity) then
+                    ring(x, y, 17, bright)
+                    local item = C.Items[tr.Entity:GetClass()]
+                    outlinedText(item and item.name or "Interact", x + 25*scale(), y + 8)
+                elseif tr.Hit and not tr.HitSky and tr.HitNormal.z >= 0.65 then
+                    foot(x + 10*scale(), y + 8*scale())
+                else
+                    ring(x, y, 15, inactive)
+                end
             end
-            if x < w * 0.075 then text("<", 22, h / 2, white)
-            elseif x > w * 0.925 then text(">", w - 22, h / 2, white, TEXT_ALIGN_RIGHT) end
         end
         if ply:GetNW2Bool("CrabmeatMoving", false) then
             local point = (ply:GetNW2Vector("CrabmeatGoal") + Vector(0, 0, 3)):ToScreen()
-            if point.visible then ring(point.x, point.y, 13, white) end
+            if point.visible then
+                local pulse = 17 + math.sin(RealTime() * 5) * 2
+                ring(point.x, point.y, pulse, bright)
+            end
         end
         text("RMB: inventory", w / 2, h - 28, muted, TEXT_ALIGN_CENTER)
     end

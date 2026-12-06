@@ -3,8 +3,45 @@ C.InventoryOpen = false
 C.Inventory = {}
 C.CursorActive = false
 local viewAngle, lastLeft, lastRight
-local edge = 0.075
-local turnSpeed = CreateClientConVar("crabmeat_turn_speed", "100", true, false, "Edge turning speed", 30, 240)
+local anchorYaw, targetYaw, anchorPitch, lookYaw, lookPitch
+C.TurnEdge = 0.075
+local turnSpeed = CreateClientConVar("crabmeat_turn_speed", "180", true, false, "Click turn speed (degrees/sec)", 30, 360)
+local turnAngle = CreateClientConVar("crabmeat_turn_angle", "90", true, false, "Degrees per arrow click", 30, 180)
+local follow = CreateClientConVar("crabmeat_mouse_follow", "1", true, false, "Subtle mouse-driven camera movement", 0, 1)
+
+function C.GetTurnDirection(x)
+    if x <= ScrW() * C.TurnEdge then return -1 end
+    if x >= ScrW() * (1 - C.TurnEdge) then return 1 end
+    return 0
+end
+
+local function initView()
+    local eye = LocalPlayer():EyeAngles()
+    anchorYaw, targetYaw = eye.y, eye.y
+    anchorPitch = math.Clamp(eye.p, -60, 60)
+    lookYaw, lookPitch = 0, 0
+    viewAngle = Angle(anchorPitch, anchorYaw, 0)
+end
+
+local function turn(direction)
+    -- Only one step per press, never repeat merely because the mouse is at the edge.
+    targetYaw = math.NormalizeAngle(targetYaw - direction * turnAngle:GetFloat())
+end
+
+local function updateView(x, y)
+    local dt = math.min(FrameTime(), 0.05)
+    if C.InventoryOpen then return end
+    anchorYaw = math.ApproachAngle(anchorYaw, targetYaw, dt * turnSpeed:GetFloat())
+    local nx = math.Clamp(x / math.max(ScrW(), 1) * 2 - 1, -1, 1)
+    local ny = math.Clamp(y / math.max(ScrH(), 1) * 2 - 1, -1, 1)
+    -- Absolute cursor offset around the facing direction, not accumulating rotation.
+    local gain = follow:GetFloat()
+    local blend = 1 - math.exp(-10 * dt)
+    lookYaw = Lerp(blend, lookYaw, -nx * 12 * gain)
+    lookPitch = Lerp(blend, lookPitch, ny * 9 * gain)
+    viewAngle = Angle(math.Clamp(anchorPitch + lookPitch, -75, 75),
+        math.NormalizeAngle(anchorYaw + lookYaw), 0)
+end
 
 local function active()
     local ply = LocalPlayer()
@@ -48,6 +85,7 @@ hook.Add("Think", "Crabmeat.MouseInput", function()
         lastLeft, lastRight = left, right
     end
     if not enabled then return end
+    if not viewAngle then initView() end
     if right and not lastRight then
         C.SetInventory(not C.InventoryOpen)
     elseif left and not lastLeft then
@@ -60,26 +98,20 @@ hook.Add("Think", "Crabmeat.MouseInput", function()
                 net.SendToServer()
             end
         else
-            net.Start("CrabmeatClick")
-            net.WriteNormal(gui.ScreenToVector(x, y))
-            net.SendToServer()
+            local direction = C.GetTurnDirection(x)
+            if direction ~= 0 then
+                turn(direction)
+            else
+                net.Start("CrabmeatClick")
+                net.WriteNormal(gui.ScreenToVector(x, y))
+                net.SendToServer()
+            end
         end
     end
     lastLeft, lastRight = left, right
 
-    if not viewAngle then viewAngle = LocalPlayer():EyeAngles() end
-    if not C.InventoryOpen then
-        local x, y = gui.MousePos()
-        local function axis(p)
-            if p < edge then return -(edge - p) / edge end
-            if p > 1 - edge then return (p - 1 + edge) / edge end
-            return 0
-        end
-        local dt = math.min(FrameTime(), 0.05)
-        viewAngle.y = math.NormalizeAngle(viewAngle.y - axis(x / ScrW()) * turnSpeed:GetFloat() * dt)
-        viewAngle.p = math.Clamp(viewAngle.p + axis(y / ScrH()) * turnSpeed:GetFloat() * 0.7 * dt, -75, 75)
-        viewAngle.r = 0
-    end
+    local x, y = gui.MousePos()
+    updateView(x, y)
 end)
 
 hook.Add("CreateMove", "Crabmeat.CameraCommand", function(cmd)

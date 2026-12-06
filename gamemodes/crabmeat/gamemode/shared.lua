@@ -6,7 +6,7 @@ DeriveGamemode("base")
 
 Crabmeat = Crabmeat or {}
 local C = Crabmeat
-C.Version = "0.1.0"
+C.Version = "0.1.1"
 C.Speed = 115
 C.Reach = 85
 C.ClickRange = 1400
