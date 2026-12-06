@@ -18,6 +18,30 @@ local function active(ply)
     return enabled:GetBool() and IsValid(ply) and ply==LocalPlayer() and ply:Alive()
         and not ply:InVehicle() and GetViewEntity()==ply
 end
+
+-- Client EyeAngles().p can wrap into 0..360 when looking above the horizon.
+-- Normalize it before it reaches the model's aim_pitch pose parameter, otherwise
+-- values such as 359 are interpreted as a downward look by some player models.
+hook.Add("UpdateAnimation","Crabmeat.NormalizeAimPitch",function(ply)
+    if not IsValid(ply) or not ply:IsPlayer() then return end
+    local pitchID=ply:LookupPoseParameter("aim_pitch")
+    local pitchName="aim_pitch"
+    if pitchID==nil or pitchID<0 then
+        pitchName="body_pitch"
+        pitchID=ply:LookupPoseParameter(pitchName)
+    end
+    if pitchID==nil or pitchID<0 then return end
+    local minimum,maximum=ply:GetPoseParameterRange(pitchID)
+    if not isnumber(minimum) or not isnumber(maximum) or maximum<=minimum then return end
+    local pitch=math.Clamp(math.NormalizeAngle(ply:EyeAngles().p),minimum,maximum)
+    local target=math.Clamp((pitch-minimum)/(maximum-minimum),0,1)
+    local current=ply:GetPoseParameter(pitchName)
+    if not isnumber(current) or math.abs(current-target)>0.001 then
+        ply:SetPoseParameter(pitchName,pitch)
+        ply:InvalidateBoneCache()
+    end
+end)
+
 local function updateRig(ply)
     local model=ply:GetModel()
     if model==cachedRigModel then return end
