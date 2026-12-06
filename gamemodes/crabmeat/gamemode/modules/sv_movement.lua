@@ -1,6 +1,8 @@
 local C = Crabmeat
 util.AddNetworkString("CrabmeatClick")
 util.AddNetworkString("CrabmeatMenu")
+util.AddNetworkString("CrabmeatReach")
+util.AddNetworkString("CrabmeatStop")
 
 function C.Stop(ply)
     ply.CrabmeatRoute = nil
@@ -31,10 +33,30 @@ local function tryUse(ply, ent, localHit)
     local tr = util.TraceLine({start = ply:EyePos(), endpos = hit,
         filter = ply, mask = MASK_SOLID})
     if tr.Hit and tr.Entity ~= ent then return false end
-    if C.Items[ent:GetClass()] then
+    -- The effect starts before the door moves. All actual use remains server-side.
+    local class = ent:GetClass()
+    if C.Usable[class] then
+        if (ply.CrabmeatReachUntil or 0) > CurTime() then return true end
+        ply.CrabmeatReachUntil = CurTime() + 0.65
+        net.Start("CrabmeatReach")
+        net.WriteEntity(ent)
+        net.WriteVector(localHit)
+        net.Send(ply)
+        timer.Simple(0.25,function()
+            if not IsValid(ply) or not ply:Alive() or not IsValid(ent) then return end
+            local current=ent:LocalToWorld(localHit)
+            if ply:EyePos():DistToSqr(current)>C.Reach^2 then return end
+            local check=util.TraceLine({start=ply:EyePos(),endpos=current,filter=ply,mask=MASK_SOLID})
+            if check.Hit and check.Entity~=ent then return end
+            if hook.Run("PlayerUse",ply,ent)==false then return end
+            if class=="prop_door_rotating" or class=="func_door" or class=="func_door_rotating" then
+                ent:Fire("Use","",0,ply,ply)
+            else
+                ent:Use(ply,ply,USE_ON,1)
+            end
+        end)
+    elseif C.Items[class] or C.IsGroundWeapon(ent) then
         C.Pickup(ply, ent)
-    else
-        ent:Use(ply, ply, USE_ON, 1)
     end
     return true
 end
@@ -46,6 +68,7 @@ local function beginMove(ply, goal, ent, localHit)
         expires = CurTime() + 20
     }
     ply:SetNW2Vector("CrabmeatGoal", goal)
+    ply:SetNW2Int("CrabmeatMoveID", (ply:GetNW2Int("CrabmeatMoveID",0)+1)%65536)
     ply:SetNW2Bool("CrabmeatMoving", true)
 end
 
@@ -55,6 +78,8 @@ net.Receive("CrabmeatMenu", function(_, ply)
     ply.CrabmeatInventoryOpen = open
     if open then C.Stop(ply); C.SyncInventory(ply) end
 end)
+
+net.Receive("CrabmeatStop",function(_,ply) if ply:Alive() then C.Stop(ply) end end)
 
 net.Receive("CrabmeatClick", function(_, ply)
     local direction = net.ReadNormal()
@@ -73,7 +98,7 @@ net.Receive("CrabmeatClick", function(_, ply)
         away.z = 0
         if away:LengthSqr() < 1 then away = -direction; away.z = 0 end
         away:Normalize()
-        local stand = tr.HitPos + away * 42
+        local stand = tr.HitPos + away * (C.IsGroundWeapon(ent) and 24 or 42)
         local goal = floorAt(ply, stand, 24, 150)
         if goal then beginMove(ply, goal, ent, localHit)
         else C.Notice(ply, "Cannot reach object") end

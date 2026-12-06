@@ -1,73 +1,127 @@
--- Local-only first-person body. Never manipulate the real player's bones.
-local C = Crabmeat
-local enabled = CreateClientConVar("crabmeat_body", "1", true, false, "Show first person body", 0, 1)
-local body, sourceModel, headReady
-local hidden = Vector(0.001, 0.001, 0.001)
-
-local function removeBody()
-    if IsValid(body) then body:Remove() end
-    body, sourceModel, headReady = nil, nil, nil
+-- Standalone first-person rendering and geometric two-link arm IK.
+local C=Crabmeat
+local enabled=CreateClientConVar("crabmeat_body","1",true,false,"Show first person body",0,1)
+local hidden=Vector(0.001,0.001,0.001)
+local restoreScale, hiddenBone, hiddenPlayer
+local reach, bodyYaw
+local function restore()
+    if IsValid(hiddenPlayer) and hiddenBone~=nil and restoreScale then
+        hiddenPlayer:ManipulateBoneScale(hiddenBone,restoreScale)
+    end
+    hiddenPlayer,hiddenBone,restoreScale=nil,nil,nil
 end
-
-local function ensureBody(ply)
-    local model = ply:GetModel()
-    if not model or model == "" then return end
-    if IsValid(body) and sourceModel == model then return body end
-    removeBody()
-    sourceModel = model
-    body = ClientsideModel(model, RENDERGROUP_OPAQUE)
-    if not IsValid(body) then return end
-    body:SetNoDraw(true)
-    body:SetupBones()
-    local head = body:LookupBone("ValveBiped.Bip01_Head1")
-    if head == nil then
-        -- Unknown skeletons are not rendered in first person to avoid face clipping.
-        headReady = false
-        return body
-    end
-    body:ManipulateBoneScale(head, hidden)
-    local neck = body:LookupBone("ValveBiped.Bip01_Neck1")
-    if neck then body:ManipulateBoneScale(neck, hidden) end
-    headReady = true
-    return body
+local function active(ply)
+    return enabled:GetBool() and IsValid(ply) and ply==LocalPlayer() and ply:Alive()
+        and not ply:InVehicle() and GetViewEntity()==ply
 end
-
-hook.Add("PostDrawOpaqueRenderables", "Crabmeat.FirstPersonBody", function(depth, sky, sky3d)
-    if depth or sky or sky3d or not enabled:GetBool() then return end
-    local ply = LocalPlayer()
-    if not IsValid(ply) or not ply:Alive() or ply:InVehicle() or GetViewEntity() ~= ply then return end
-    if ply:GetObserverMode() ~= OBS_MODE_NONE or ply:ShouldDrawLocalPlayer() then return end
-    local mdl = ensureBody(ply)
-    if not IsValid(mdl) or not headReady then return end
-    local yaw = Angle(0, C.GetFacingYaw() or ply:EyeAngles().y, 0)
-    -- Offset the local visual copy slightly backwards to keep chest out of the near plane.
-    local pos = ply:GetPos() - yaw:Forward() * 10
-    mdl:SetPos(pos)
-    mdl:SetAngles(yaw)
-    mdl:SetSkin(ply:GetSkin())
-    for i=0,ply:GetNumBodyGroups()-1 do
-        mdl:SetBodygroup(i,ply:GetBodygroup(i))
-    end
-    local seq = ply:GetSequence()
-    if seq >= 0 then
-        if mdl:GetSequence() ~= seq then mdl:ResetSequence(seq) end
-        mdl:SetCycle(ply:GetCycle())
-        mdl:SetPlaybackRate(ply:GetPlaybackRate())
-    end
-    for i=0,mdl:GetNumPoseParameters()-1 do
-        local name=mdl:GetPoseParameterName(i)
-        local id=ply:LookupPoseParameter(name)
-        if id and id >= 0 then
-            local lo,hi=mdl:GetPoseParameterRange(i)
-            if lo and hi then
-                mdl:SetPoseParameter(name,Lerp(ply:GetPoseParameter(name),lo,hi))
-            end
-        end
-    end
-    mdl:InvalidateBoneCache()
-    mdl:SetupBones()
-    mdl:DrawModel()
+hook.Add("ShouldDrawLocalPlayer","Crabmeat.NativeBody",function(ply)
+    if active(ply) then return true end
 end)
 
-hook.Add("ShutDown", "Crabmeat.RemoveFirstPersonBody", removeBody)
-hook.Add("OnReloaded", "Crabmeat.ReloadFirstPersonBody", removeBody)
+net.Receive("CrabmeatReach",function()
+    local ent=net.ReadEntity()
+    local localHit=net.ReadVector()
+    if not IsValid(ent) then return end
+    reach={entity=ent,point=localHit,time=RealTime()}
+end)
+
+-- Rotate a bone around its original longitudinal direction, preserving its roll.
+local function setSegment(ply,id,mat,from,to,oldDirection,newDirection)
+    local _,relative=WorldToLocal(vector_origin,mat:GetAngles(),vector_origin,oldDirection:Angle())
+    local _,angle=LocalToWorld(vector_origin,relative,vector_origin,newDirection:Angle())
+    mat:SetTranslation(from)
+    mat:SetAngles(angle)
+    ply:SetBoneMatrix(id,mat)
+    return angle
+end
+
+local function handChildren(ply,root,oldPos,oldAng,newPos,newAng)
+    local children=ply:GetChildBones(root)
+    if not children then return end
+    for _,id in ipairs(children) do
+        local mat=ply:GetBoneMatrix(id)
+        if mat then
+            local lp,la=WorldToLocal(mat:GetTranslation(),mat:GetAngles(),oldPos,oldAng)
+            local p,a=LocalToWorld(lp,la,newPos,newAng)
+            mat:SetTranslation(p)
+            mat:SetAngles(a)
+            ply:SetBoneMatrix(id,mat)
+        end
+        handChildren(ply,id,oldPos,oldAng,newPos,newAng)
+    end
+end
+
+local function solveArm(ply,weight,goal)
+    local a=ply:LookupBone("ValveBiped.Bip01_R_UpperArm")
+    local b=ply:LookupBone("ValveBiped.Bip01_R_Forearm")
+    local c=ply:LookupBone("ValveBiped.Bip01_R_Hand")
+    if a==nil or b==nil or c==nil then return end
+    local ma,mb,mc=ply:GetBoneMatrix(a),ply:GetBoneMatrix(b),ply:GetBoneMatrix(c)
+    if not ma or not mb or not mc then return end
+    local p,q,r=ma:GetTranslation(),mb:GetTranslation(),mc:GetTranslation()
+    local l1,l2=p:Distance(q),q:Distance(r)
+    if l1<1 or l2<1 then return end
+    local target=LerpVector(weight,r,goal)
+    local d=target-p
+    local len=d:Length()
+    if len<0.01 then return end
+    local axis=d/len
+    len=math.Clamp(len,math.abs(l1-l2)+0.01,l1+l2-0.01)
+    target=p+axis*len
+    local along=(l1*l1-l2*l2+len*len)/(2*len)
+    local height=math.sqrt(math.max(0,l1*l1-along*along))
+    local pole=(q-p)-axis*(q-p):Dot(axis)
+    if pole:LengthSqr()<0.01 then
+        local side=Angle(0,bodyYaw or ply:EyeAngles().y,0):Right()+Vector(0,0,-0.5)
+        pole=side-axis*side:Dot(axis)
+    end
+    if pole:LengthSqr()<0.01 then return end
+    pole:Normalize()
+    local elbow=p+axis*along+pole*height
+    local oldHandAng=mc:GetAngles()
+    setSegment(ply,a,ma,p,elbow,q-p,elbow-p)
+    setSegment(ply,b,mb,elbow,target,r-q,target-elbow)
+    local _,relative=WorldToLocal(vector_origin,oldHandAng,vector_origin,(r-q):Angle())
+    local _,newAng=LocalToWorld(vector_origin,relative,vector_origin,(target-elbow):Angle())
+    handChildren(ply,c,r,oldHandAng,target,newAng)
+    mc:SetTranslation(target)
+    mc:SetAngles(newAng)
+    ply:SetBoneMatrix(c,mc)
+end
+
+hook.Add("PrePlayerDraw","Crabmeat.BodyPose",function(ply)
+    if not active(ply) then return end
+    local head=ply:LookupBone("ValveBiped.Bip01_Head1")
+    if head~=nil then
+        if hiddenPlayer~=ply or hiddenBone~=head then
+            restore()
+            hiddenPlayer,hiddenBone,restoreScale=ply,head,ply:GetManipulateBoneScale(head)
+        end
+        ply:ManipulateBoneScale(head,hidden)
+    end
+    local vel=ply:GetVelocity()
+    vel.z=0
+    local wanted=C.GetFacingYaw() or ply:EyeAngles().y
+    if vel:LengthSqr()>100 then wanted=vel:Angle().y end
+    bodyYaw=math.ApproachAngle(bodyYaw or wanted,wanted,math.min(FrameTime(),0.05)*540)
+    ply:SetRenderAngles(Angle(0,bodyYaw,0))
+    ply:InvalidateBoneCache()
+    ply:SetupBones()
+    if reach and IsValid(reach.entity) then
+        local t=RealTime()-reach.time
+        if t<0.65 then
+            local weight=math.Clamp(math.min(t/0.18,(0.65-t)/0.23),0,1)
+            weight=weight*weight*(3-2*weight)
+            solveArm(ply,weight,reach.entity:LocalToWorld(reach.point))
+        else reach=nil end
+    end
+end)
+
+hook.Add("PostPlayerDraw","Crabmeat.RestoreHead",function(ply)
+    if ply==hiddenPlayer then restore() end
+end)
+hook.Add("Think","Crabmeat.BodyCleanup",function()
+    if hiddenPlayer and not active(hiddenPlayer) then restore() end
+end)
+hook.Add("ShutDown","Crabmeat.BodyShutdown",restore)
+hook.Add("OnReloaded","Crabmeat.BodyReload",restore)

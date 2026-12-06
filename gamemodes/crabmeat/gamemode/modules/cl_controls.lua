@@ -4,6 +4,7 @@ C.Inventory = {}
 C.CursorActive = false
 local viewAngle, lastLeft, lastRight
 local savedX, savedY = 0.5, 0.5
+local lastMoveID
 local anchorYaw, targetYaw, anchorPitch, lookYaw, lookPitch
 C.TurnEdge = 0.075
 local turnSpeed = CreateClientConVar("crabmeat_turn_speed", "260", true, false, "Click turn speed (degrees/sec)", 30, 360)
@@ -41,6 +42,14 @@ end
 local function updateView(x, y)
     local dt = math.min(FrameTime(), 0.05)
     if C.InventoryOpen then return end
+    local ply=LocalPlayer()
+    local moveID=ply:GetNW2Int("CrabmeatMoveID",0)
+    if ply:GetNW2Bool("CrabmeatMoving",false) and moveID~=lastMoveID then
+        local d=ply:GetNW2Vector("CrabmeatGoal")-ply:GetPos()
+        d.z=0
+        if d:LengthSqr()>64 then targetYaw=d:Angle().y end
+        lastMoveID=moveID
+    end
     anchorYaw = math.ApproachAngle(anchorYaw, targetYaw, dt * turnSpeed:GetFloat())
     local nx = math.Clamp(x / math.max(ScrW(), 1) * 2 - 1, -1, 1)
     local ny = math.Clamp(y / math.max(ScrH(), 1) * 2 - 1, -1, 1)
@@ -58,7 +67,7 @@ end
 
 local function active()
     local ply = LocalPlayer()
-    return IsValid(ply) and ply:Alive() and not gui.IsGameUIVisible() and not gui.IsConsoleVisible()
+    return IsValid(ply) and ply:Alive() and not gui.IsGameUIVisible() and not gui.IsConsoleVisible() and not IsValid(C.SpawnPanel)
 end
 
 function C.SetInventory(open)
@@ -92,6 +101,7 @@ hook.Add("Think", "Crabmeat.MouseInput", function()
         C.CursorActive = false
         C.InventoryOpen = false
         viewAngle = nil
+        lastMoveID = nil
         savedX, savedY = 0.5, 0.5
         lastLeft, lastRight = left, right
         return
@@ -119,7 +129,16 @@ hook.Add("Think", "Crabmeat.MouseInput", function()
             if slot then
                 net.Start("CrabmeatSlot")
                 net.WriteUInt(slot, 3)
+                net.WriteBool(input.IsKeyDown(KEY_LSHIFT) or input.IsKeyDown(KEY_RSHIFT))
                 net.SendToServer()
+            elseif C.DropSlotAt then
+                local dropSlot=C.DropSlotAt(x,y)
+                if dropSlot then
+                    net.Start("CrabmeatSlot")
+                    net.WriteUInt(dropSlot,3)
+                    net.WriteBool(true)
+                    net.SendToServer()
+                end
             end
         else
             local direction = C.GetTurnDirection(x)
@@ -152,7 +171,8 @@ end)
 
 hook.Add("CalcView", "Crabmeat.FirstPerson", function(ply, pos, angles, fov)
     if not ply:Alive() or not viewAngle then return end
-    return {origin = pos, angles = viewAngle, fov = fov, drawviewer = false}
+    local show = GetConVar("crabmeat_body")
+    return {origin = pos, angles = viewAngle, fov = fov, znear = 2, drawviewer = show and show:GetBool() or false}
 end)
 
 hook.Add("PlayerBindPress", "Crabmeat.BlockBinds", function(ply, bind)

@@ -6,7 +6,7 @@ DeriveGamemode("base")
 
 Crabmeat = Crabmeat or {}
 local C = Crabmeat
-C.Version = "0.1.2"
+C.Version = "0.1.3"
 C.Speed = 115
 C.Reach = 85
 C.ClickRange = 1400
@@ -22,10 +22,29 @@ C.Usable = {
     item_healthcharger = true, item_suitcharger = true, func_recharge = true
 }
 
+C.WeaponClasses = {
+    weapon_crowbar = "Crowbar", weapon_stunstick = "Stunstick",
+    weapon_pistol = "Pistol", weapon_357 = "Revolver", weapon_smg1 = "SMG",
+    weapon_ar2 = "Pulse rifle", weapon_shotgun = "Shotgun",
+    weapon_crossbow = "Crossbow", weapon_frag = "Grenade"
+}
+function C.GetItem(class)
+    if not class or class == "" then return end
+    if C.Items[class] then return C.Items[class] end
+    local swep = weapons.GetStored(class)
+    if C.WeaponClasses[class] or swep then
+        return {name = C.WeaponClasses[class] or swep.PrintName or class, weapon = true}
+    end
+end
+
+function C.IsGroundWeapon(ent)
+    return IsValid(ent) and ent:IsWeapon() and not IsValid(ent:GetOwner())
+end
+
 function C.IsInteractive(ent)
     if not IsValid(ent) or ent:IsWorld() then return false end
     local class = ent:GetClass()
-    return C.Items[class] ~= nil or C.Usable[class] == true
+    return C.Items[class] ~= nil or C.Usable[class] == true or C.IsGroundWeapon(ent)
 end
 
 function C.CursorTrace(ply, direction)

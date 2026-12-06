@@ -141,10 +141,15 @@ local function diamond(x, y, r, color)
 end
 
 local function itemGlyph(class, x, y, size)
-    if not C.Items[class] then return end
+    local item=C.GetItem(class)
+    if not item then return end
     local s = size / 64
     surface.SetDrawColor(bright)
-    if class == "item_healthkit" then
+    if item.weapon then
+        surface.DrawRect(x-19*s,y-9*s,38*s,8*s)
+        surface.DrawRect(x-11*s,y-1*s,9*s,15*s)
+        surface.DrawOutlinedRect(x-1*s,y-1*s,12*s,7*s,1)
+    elseif class == "item_healthkit" then
         surface.DrawOutlinedRect(x-18*s,y-14*s,36*s,28*s,2)
         surface.DrawRect(x-3*s,y-10*s,6*s,20*s)
         surface.DrawRect(x-10*s,y-3*s,20*s,6*s)
@@ -192,6 +197,15 @@ local function vitals(ply, w, h)
     line(bx+19.5*s,by+29*s,bx+29*s,by+40*s,bright)
 end
 
+function C.DropSlotAt(x,y)
+    local sx,sy,size,gap=layout()
+    local s=scale()
+    for i=1,C.Slots do
+        local px=sx+(i-1)*(size+gap)
+        if C.Inventory[i] and C.Inventory[i]~="" and x>=px and x<=px+size and y>=sy-24*s and y<=sy-4*s then return i end
+    end
+end
+
 local function inventoryHUD(ply,w,h)
     local sx, sy, size, gap = layout()
     local mx,my = gui.MousePos()
@@ -208,7 +222,7 @@ local function inventoryHUD(ply,w,h)
     for i=1,C.Slots do
         local x=sx+(i-1)*(size+gap)
         local class=C.Inventory[i]
-        local item=C.Items[class]
+        local item=C.GetItem(class)
         if item then count=count+1 end
         surface.SetDrawColor(12,15,20,190)
         surface.DrawRect(x,sy,size,size)
@@ -216,9 +230,14 @@ local function inventoryHUD(ply,w,h)
         surface.DrawOutlinedRect(x,sy,size,size,selected==i and 2 or 1)
         surface.DrawOutlinedRect(x+4*s,sy+4*s,size-8*s,size-8*s)
         itemGlyph(class,x+size/2,sy+size/2,size)
-        if selected==i and item then
-            draw.SimpleTextOutlined(item.name,"DermaDefaultBold",x+size/2,sy-19*s,
-                bright,TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER,1,ink)
+        if item then
+            draw.RoundedBox(2,x,sy-24*s,size,20*s,Color(15,18,22,220))
+            draw.SimpleTextOutlined("DROP","DermaDefaultBold",x+size/2,sy-14*s,
+                C.DropSlotAt(mx,my)==i and bright or muted,TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER,1,ink)
+            if selected==i then
+                draw.SimpleTextOutlined(item.name,"DermaDefaultBold",x+size/2,sy-35*s,
+                    bright,TEXT_ALIGN_CENTER,TEXT_ALIGN_CENTER,1,ink)
+            end
         end
     end
     local r=size*0.44
@@ -248,7 +267,7 @@ hook.Add("HUDPaint", "Crabmeat.HUD", function()
             if tr then
                 if C.IsInteractive(tr.Entity) then
                     ring(x, y, 17, bright)
-                    local item = C.Items[tr.Entity:GetClass()]
+                    local item = C.GetItem(tr.Entity:GetClass())
                     outlinedText(item and item.name or "Interact", x + 25*scale(), y + 8)
                 elseif tr.Hit and not tr.HitSky and tr.HitNormal.z >= 0.65 then
                     foot(x + 10*scale(), y + 8*scale())

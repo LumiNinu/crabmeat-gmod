@@ -23,14 +23,31 @@ function C.ResetInventory(ply)
 end
 
 function C.Pickup(ply, ent)
-    local item = C.Items[ent:GetClass()]
+    if not IsValid(ent) then return end
+    local class = ent:GetClass()
+    local item = C.GetItem(class)
+    if not item and C.IsGroundWeapon(ent) then item = {name = ent:GetPrintName(), weapon = true} end
     if not item then return end
     local inventory = ply.CrabmeatInventory or {}
     ply.CrabmeatInventory = inventory
+    if item.weapon and (not C.IsGroundWeapon(ent) or ply:HasWeapon(class)) then
+        C.Notice(ply,"Already carrying this weapon")
+        return
+    end
     for i = 1, C.Slots do
         if not inventory[i] then
-            inventory[i] = ent:GetClass()
-            ent:Remove()
+            if item.weapon then
+                ply.CrabmeatPickingUp = ent
+                ply:PickupWeapon(ent)
+                ply.CrabmeatPickingUp = nil
+                if not IsValid(ent) or ent:GetOwner() ~= ply then
+                    C.Notice(ply,"Cannot pick up weapon")
+                    return
+                end
+            else
+                ent:Remove()
+            end
+            inventory[i] = class
             C.SyncInventory(ply)
             C.Notice(ply, item.name .. " added to inventory")
             return
@@ -39,26 +56,61 @@ function C.Pickup(ply, ent)
     C.Notice(ply, "Inventory full")
 end
 
+local function drop(ply, class, item)
+    local pos = ply:WorldSpaceCenter()
+    local forward = Angle(0,ply:EyeAngles().y,0):Forward()
+    local tr = util.TraceHull({start=pos,endpos=pos+forward*48,
+        mins=Vector(-5,-5,-5),maxs=Vector(5,5,5),filter=ply,mask=MASK_SOLID})
+    if tr.StartSolid or tr.Hit or not util.IsInWorld(tr.HitPos) then
+        C.Notice(ply,"No room to drop")
+        return false
+    end
+    if item.weapon then
+        local wep=ply:GetWeapon(class)
+        if not IsValid(wep) then return true end
+        ply:DropWeapon(wep,tr.HitPos,forward*70)
+        return not IsValid(wep) or wep:GetOwner() ~= ply
+    end
+    local ent=ents.Create(class)
+    if not IsValid(ent) then return false end
+    ent:SetPos(tr.HitPos)
+    ent:Spawn()
+    return IsValid(ent)
+end
+
 net.Receive("CrabmeatSlot", function(_, ply)
     local slot = net.ReadUInt(3)
+    local dropping = net.ReadBool()
     if not ply:Alive() or not ply.CrabmeatInventoryOpen then return end
     if (ply.CrabmeatNextSlot or 0) > CurTime() then return end
     ply.CrabmeatNextSlot = CurTime() + 0.2
     if slot < 1 or slot > C.Slots then return end
     local inventory = ply.CrabmeatInventory or {}
-    local item = C.Items[inventory[slot]]
+    local class=inventory[slot]
+    local item = C.GetItem(class)
+    if not item and class and ply:HasWeapon(class) then item={weapon=true,name=class} end
     if not item then return end
-    if item.health then
-        if ply:Health() >= ply:GetMaxHealth() then
-            C.Notice(ply, "Health already full")
-            return
+    if dropping then
+        if not drop(ply,class,item) then return end
+        inventory[slot]=nil
+        C.SyncInventory(ply)
+        C.Notice(ply,item.name.." dropped")
+        return
+    end
+    if item.weapon then
+        if ply:HasWeapon(class) then
+            ply:SelectWeapon(class)
+            C.Notice(ply,item.name.." equipped")
+        else
+            inventory[slot]=nil
+            C.SyncInventory(ply)
         end
+        return
+    elseif item.health then
+        if ply:Health() >= ply:GetMaxHealth() then C.Notice(ply,"Health already full"); return end
         ply:SetHealth(math.min(ply:GetMaxHealth(), ply:Health() + item.health))
     elseif item.armor then
-        if ply:Armor() >= 100 then
-            C.Notice(ply, "Armor already full")
-            return
-        end
+        if ply:Armor() >= 100 then C.Notice(ply,"Armor already full"); return end
         ply:SetArmor(math.min(100, ply:Armor() + item.armor))
     end
     inventory[slot] = nil
