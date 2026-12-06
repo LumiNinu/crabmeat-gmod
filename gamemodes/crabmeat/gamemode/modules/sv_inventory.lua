@@ -47,6 +47,9 @@ function C.Equip(ply,class)
         ply:SetAnimation(PLAYER_IDLE)
     elseif IsValid(desired) then
         desired:SetNoDraw(false)
+        local hold=C.WeaponHoldTypes and C.WeaponHoldTypes[class]
+        if hold and desired.SetHoldType then desired:SetHoldType(hold) end
+        desired.UseHands=true
         ply:SelectWeapon(class)
         if ply:GetActiveWeapon()~=desired then
             ply:SetActiveWeapon(desired)

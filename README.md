@@ -1,4 +1,4 @@
-# Crabmeat - GMod v0.1.15
+# Crabmeat - GMod v0.1.16
 
 Самостоятельный экспериментальный режим Garry's Mod, вдохновлённый механикой Crabmeat. Не связан с HS2. Оригинальные модели, звуки, карты и код Crabmeat не включены.
 
@@ -106,3 +106,11 @@
 
 ## v0.1.15
 - TPIK weapon model state is cached per player and the native SWEP model is hidden before the render pass for remote players as well, preventing duplicate meshes. Original NoDraw is retained even if the WorldModel path changes while equipped.
+
+
+## v0.1.16
+- TPIK now reads animated wrist and finger poses from Player:GetHands(), not from the weapon ViewModel model. If the hands entity has no compatible rig, the adapter falls back only to a c_model that actually contains hand bones.
+- The IK target prioritizes ValveBiped.Bip01_*_Hand because the two-link solver moves that exact bone; Wrist is only a fallback.
+- The local WorldModel is re-anchored by preserving the native SWEP entity transform relative to anim_attachment_RH, then moving that pivot onto the animated c_hands right hand. This keeps weapon-specific pivots distinct for pistol and shotgun.
+- Remote players now keep the engine's native SWEP world model and hold animation; the custom clientside replacement is local-player-only. Explicit HL2 weapon hold types are assigned on equip.
+- crabmeat_tpik_debug reports the GetHands model and local weapon pivot. Verify pistol, shotgun, SMG, fire/reload, weapon switching, and remote player weapon rendering in GMod. No GMod runtime test was performed.

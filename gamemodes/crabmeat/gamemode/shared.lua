@@ -6,7 +6,7 @@ DeriveGamemode("base")
 
 Crabmeat = Crabmeat or {}
 local C = Crabmeat
-C.Version = "0.1.15"
+C.Version = "0.1.16"
 C.Speed = 115
 C.RunSpeed = 220
 C.CrouchSpeed = 65
@@ -49,6 +49,13 @@ C.WeaponClasses = {
     weapon_pistol = "Pistol", weapon_357 = "Revolver", weapon_smg1 = "SMG",
     weapon_ar2 = "Pulse rifle", weapon_shotgun = "Shotgun",
     weapon_crossbow = "Crossbow", weapon_frag = "Grenade"
+}
+C.WeaponHoldTypes = {
+    weapon_crowbar="melee", weapon_stunstick="melee2",
+    weapon_pistol="pistol", weapon_357="revolver",
+    weapon_smg1="smg", weapon_ar2="ar2",
+    weapon_shotgun="shotgun", weapon_crossbow="crossbow",
+    weapon_frag="grenade"
 }
 function C.GetItem(class)
     if not class or class == "" or class == C.EmptyWeapon then return end
