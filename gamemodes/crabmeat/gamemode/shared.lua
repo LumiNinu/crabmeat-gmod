@@ -6,9 +6,11 @@ DeriveGamemode("base")
 
 Crabmeat = Crabmeat or {}
 local C = Crabmeat
-C.Version = "0.1.3"
+C.Version = "0.1.4"
 C.Speed = 115
 C.Reach = 85
+C.DoorReach = 33
+C.EmptyWeapon = "weapon_crabmeat_empty"
 C.ClickRange = 1400
 C.Slots = 4
 C.Items = {
@@ -29,7 +31,7 @@ C.WeaponClasses = {
     weapon_crossbow = "Crossbow", weapon_frag = "Grenade"
 }
 function C.GetItem(class)
-    if not class or class == "" then return end
+    if not class or class == "" or class == C.EmptyWeapon then return end
     if C.Items[class] then return C.Items[class] end
     local swep = weapons.GetStored(class)
     if C.WeaponClasses[class] or swep then
@@ -38,7 +40,7 @@ function C.GetItem(class)
 end
 
 function C.IsGroundWeapon(ent)
-    return IsValid(ent) and ent:IsWeapon() and not IsValid(ent:GetOwner())
+    return IsValid(ent) and ent:IsWeapon() and ent:GetClass() ~= C.EmptyWeapon and not IsValid(ent:GetOwner())
 end
 
 function C.IsInteractive(ent)
@@ -47,10 +49,11 @@ function C.IsInteractive(ent)
     return C.Items[class] ~= nil or C.Usable[class] == true or C.IsGroundWeapon(ent)
 end
 
-function C.CursorTrace(ply, direction)
+function C.CursorTrace(ply, direction, origin)
+    origin = origin or ply:EyePos()
     return util.TraceLine({
-        start = ply:EyePos(),
-        endpos = ply:EyePos() + direction * C.ClickRange,
+        start = origin,
+        endpos = origin + direction * C.ClickRange,
         filter = ply,
         mask = MASK_SOLID
     })
@@ -67,6 +70,7 @@ hook.Add("SetupMove", "Crabmeat.PointMove", function(ply, mv, cmd)
     if not ply:Alive() then return end
     C.ClearMove(mv)
     if ply:GetMoveType() ~= MOVETYPE_WALK then return end
+    if CLIENT and ply == LocalPlayer() and C.Aiming then return end
     if not ply:GetNW2Bool("CrabmeatMoving", false) then return end
     local delta = ply:GetNW2Vector("CrabmeatGoal") - mv:GetOrigin()
     delta.z = 0
@@ -84,6 +88,32 @@ end)
 hook.Add("StartCommand", "Crabmeat.BlockDefaultControls", function(ply, cmd)
     if not ply:Alive() then return end
     cmd:ClearMovement()
-    cmd:RemoveKey(bit.bor(IN_ATTACK, IN_ATTACK2, IN_USE, IN_JUMP, IN_DUCK, IN_SPEED,
-        IN_FORWARD, IN_BACK, IN_MOVELEFT, IN_MOVERIGHT, IN_RELOAD))
+    local wep=ply:GetActiveWeapon()
+    local selected=ply:GetNW2String("CrabmeatEquipped","")
+    local armed=selected~="" and IsValid(wep) and wep:GetClass()==selected
+    local aim=cmd:KeyDown(IN_WALK) and armed
+    if SERVER then
+        aim=aim and not ply.CrabmeatInventoryOpen
+        if aim and ply.CrabmeatRoute then C.Stop(ply) end
+    elseif ply==LocalPlayer() then
+        aim=aim and C.Aiming and not C.InventoryOpen
+    end
+    if SERVER then cmd:RemoveKey(IN_WALK) end
+    cmd:RemoveKey(bit.bor(IN_ATTACK2, IN_USE, IN_JUMP, IN_DUCK, IN_SPEED,
+        IN_FORWARD, IN_BACK, IN_MOVELEFT, IN_MOVERIGHT))
+    if not aim then cmd:RemoveKey(bit.bor(IN_ATTACK,IN_RELOAD)) end
 end)
+
+-- A real, non-spawnable empty-hands weapon makes holstering reversible
+-- without deleting owned weapons or reconstructing their clips.
+local empty={
+    Base="weapon_base",PrintName="Empty hands",Spawnable=false,AdminOnly=false,
+    ViewModel="",WorldModel="",DrawAmmo=false,DrawCrosshair=false,UseHands=false,
+    Primary={ClipSize=-1,DefaultClip=-1,Automatic=false,Ammo="none"},
+    Secondary={ClipSize=-1,DefaultClip=-1,Automatic=false,Ammo="none"}
+}
+function empty:Initialize() self:SetHoldType("normal") end
+function empty:PrimaryAttack() end
+function empty:SecondaryAttack() end
+function empty:DrawWorldModel() end
+weapons.Register(empty,C.EmptyWeapon)

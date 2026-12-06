@@ -19,7 +19,17 @@ end
 
 function C.ResetInventory(ply)
     ply.CrabmeatInventory = {}
+    ply:SetNW2String("CrabmeatEquipped","")
     C.SyncInventory(ply)
+end
+
+function C.Equip(ply,class)
+    class=class or ""
+    if class~="" and not ply:HasWeapon(class) then return false end
+    if class=="" and not ply:HasWeapon(C.EmptyWeapon) then ply:Give(C.EmptyWeapon,true) end
+    ply:SetNW2String("CrabmeatEquipped",class)
+    ply:SelectWeapon(class=="" and C.EmptyWeapon or class)
+    return true
 end
 
 function C.Pickup(ply, ent)
@@ -44,6 +54,8 @@ function C.Pickup(ply, ent)
                     C.Notice(ply,"Cannot pick up weapon")
                     return
                 end
+                -- Pickup can auto-switch. Preserve the player's chosen hands state.
+                C.Equip(ply,ply:GetNW2String("CrabmeatEquipped",""))
             else
                 ent:Remove()
             end
@@ -68,8 +80,12 @@ local function drop(ply, class, item)
     if item.weapon then
         local wep=ply:GetWeapon(class)
         if not IsValid(wep) then return true end
+        local equipped=ply:GetNW2String("CrabmeatEquipped","")==class
+        if equipped then C.Equip(ply,"") end
         ply:DropWeapon(wep,tr.HitPos,forward*70)
-        return not IsValid(wep) or wep:GetOwner() ~= ply
+        local success=not IsValid(wep) or wep:GetOwner() ~= ply
+        if not success and equipped then C.Equip(ply,class) end
+        return success
     end
     local ent=ents.Create(class)
     if not IsValid(ent) then return false end
@@ -99,8 +115,13 @@ net.Receive("CrabmeatSlot", function(_, ply)
     end
     if item.weapon then
         if ply:HasWeapon(class) then
-            ply:SelectWeapon(class)
-            C.Notice(ply,item.name.." equipped")
+            if ply:GetNW2String("CrabmeatEquipped","")==class then
+                C.Equip(ply,"")
+                C.Notice(ply,item.name.." holstered")
+            else
+                C.Equip(ply,class)
+                C.Notice(ply,item.name.." equipped")
+            end
         else
             inventory[slot]=nil
             C.SyncInventory(ply)
@@ -116,4 +137,24 @@ net.Receive("CrabmeatSlot", function(_, ply)
     inventory[slot] = nil
     C.SyncInventory(ply)
     C.Notice(ply, item.name .. " used")
+end)
+
+hook.Add("Think","Crabmeat.KeepEquipped",function()
+    for _,ply in ipairs(player.GetAll()) do
+        if ply:Alive() and (ply.CrabmeatEquipCheck or 0)<=CurTime() then
+            ply.CrabmeatEquipCheck=CurTime()+0.2
+            local selected=ply:GetNW2String("CrabmeatEquipped","")
+            if selected~="" and not ply:HasWeapon(selected) then
+                for i,class in pairs(ply.CrabmeatInventory or {}) do
+                    if class==selected then ply.CrabmeatInventory[i]=nil end
+                end
+                selected=""
+                C.SyncInventory(ply)
+                C.Equip(ply,"")
+            end
+            local desired=selected=="" and C.EmptyWeapon or selected
+            local active=ply:GetActiveWeapon()
+            if not IsValid(active) or active:GetClass()~=desired then C.Equip(ply,selected) end
+        end
+    end
 end)

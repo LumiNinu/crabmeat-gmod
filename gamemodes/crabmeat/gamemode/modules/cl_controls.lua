@@ -3,6 +3,9 @@ C.InventoryOpen = false
 C.Inventory = {}
 C.CursorActive = false
 local viewAngle, lastLeft, lastRight
+local rightStart, aimRestoreX, aimRestoreY, aimBlocked
+C.Aiming=false
+C.AimHoldTime=0.22
 local savedX, savedY = 0.5, 0.5
 local lastMoveID
 local anchorYaw, targetYaw, anchorPitch, lookYaw, lookPitch
@@ -41,7 +44,7 @@ end
 
 local function updateView(x, y)
     local dt = math.min(FrameTime(), 0.05)
-    if C.InventoryOpen then return end
+    if C.InventoryOpen or C.Aiming then return end
     local ply=LocalPlayer()
     local moveID=ply:GetNW2Int("CrabmeatMoveID",0)
     if ply:GetNW2Bool("CrabmeatMoving",false) and moveID~=lastMoveID then
@@ -89,8 +92,53 @@ end)
 function C.GetCursorTrace()
     if not active() then return end
     local x, y = gui.MousePos()
-    return C.CursorTrace(LocalPlayer(), gui.ScreenToVector(x, y)), x, y
+    return C.CursorTrace(LocalPlayer(), gui.ScreenToVector(x, y),C.CameraOrigin), x, y
 end
+
+local function armed(ply)
+    local wep=ply:GetActiveWeapon()
+    local class=ply:GetNW2String("CrabmeatEquipped","")
+    return class~="" and IsValid(wep) and wep:GetClass()==class
+end
+
+local function setAim(on)
+    if C.Aiming==on then return end
+    C.Aiming=on
+    if on then
+        aimRestoreX,aimRestoreY=savedX,savedY
+        gui.EnableScreenClicker(false)
+        net.Start("CrabmeatStop")
+        net.SendToServer()
+    else
+        if viewAngle then
+            anchorYaw,targetYaw=viewAngle.y,viewAngle.y
+            local ny=(aimRestoreY or 0.5)*2-1
+            local nx=(aimRestoreX or 0.5)*2-1
+            local gain=follow:GetFloat()
+            lookYaw=-nx*12*gain
+            anchorYaw=math.NormalizeAngle(viewAngle.y-lookYaw)
+            targetYaw=anchorYaw
+            local k=math.abs(ny)^1.55*gain
+            local edgePitch=ny>=0 and 89 or -65
+            anchorPitch=k<0.98 and math.Clamp((viewAngle.p-k*edgePitch)/(1-k),-65,89) or viewAngle.p
+            lookPitch=viewAngle.p-anchorPitch
+        end
+        if active() then
+            gui.EnableScreenClicker(true)
+            input.SetCursorPos(math.floor((aimRestoreX or 0.5)*(ScrW()-1)),math.floor((aimRestoreY or 0.5)*(ScrH()-1)))
+        end
+    end
+end
+
+hook.Add("InputMouseApply","Crabmeat.AimMouse",function(cmd,x,y,ang)
+    if not C.Aiming or not viewAngle then return end
+    local sensitivity=GetConVar("sensitivity")
+    local factor=0.022*(sensitivity and sensitivity:GetFloat() or 3)
+    viewAngle=Angle(math.Clamp(viewAngle.p+y*factor,-89,89),
+        math.NormalizeAngle(viewAngle.y-x*factor),0)
+    cmd:SetViewAngles(viewAngle)
+    return true
+end)
 
 hook.Add("Think", "Crabmeat.MouseInput", function()
     local enabled = active()
@@ -99,6 +147,9 @@ hook.Add("Think", "Crabmeat.MouseInput", function()
     if not IsValid(ply) or not ply:Alive() then
         if C.CursorActive then gui.EnableScreenClicker(false) end
         C.CursorActive = false
+        C.Aiming=false
+        rightStart=nil
+        aimBlocked=nil
         C.InventoryOpen = false
         viewAngle = nil
         lastMoveID = nil
@@ -110,6 +161,8 @@ hook.Add("Think", "Crabmeat.MouseInput", function()
         C.CursorActive = enabled
         gui.EnableScreenClicker(enabled)
         if not enabled then
+            setAim(false)
+            rightStart=nil
             C.SetInventory(false)
         else
             input.SetCursorPos(math.floor(savedX * (ScrW()-1)), math.floor(savedY * (ScrH()-1)))
@@ -121,8 +174,30 @@ hook.Add("Think", "Crabmeat.MouseInput", function()
     if not enabled then return end
     if not viewAngle then initView() end
     if right and not lastRight then
+        rightStart=RealTime()
+        aimBlocked=C.InventoryOpen or not armed(ply)
+    end
+    if right and rightStart and not aimBlocked and not C.Aiming and not C.InventoryOpen and armed(ply)
+        and RealTime()-rightStart>=C.AimHoldTime then
+        setAim(true)
+    end
+    if C.Aiming and (not right or not armed(ply)) then
+        setAim(false)
+        rightStart=nil
+        lastLeft,lastRight=left,right
+        return
+    end
+    if not right and lastRight and rightStart then
         C.SetInventory(not C.InventoryOpen)
-    elseif left and not lastLeft then
+        rightStart=nil
+        lastLeft,lastRight=left,right
+        return
+    end
+    if C.Aiming then
+        lastLeft,lastRight=left,right
+        return
+    end
+    if left and not lastLeft and not right then
         local x, y = gui.MousePos()
         if C.InventoryOpen then
             local slot = C.SlotAt and C.SlotAt(x, y)
@@ -147,6 +222,7 @@ hook.Add("Think", "Crabmeat.MouseInput", function()
             else
                 net.Start("CrabmeatClick")
                 net.WriteNormal(gui.ScreenToVector(x, y))
+                net.WriteVector(C.CameraOrigin or ply:EyePos())
                 net.SendToServer()
             end
         end
@@ -167,12 +243,23 @@ hook.Add("CreateMove", "Crabmeat.CameraCommand", function(cmd)
     if not viewAngle or not IsValid(LocalPlayer()) or not LocalPlayer():Alive() then return end
     cmd:SetViewAngles(viewAngle)
     cmd:ClearMovement()
+    if C.Aiming and active() then
+        cmd:AddKey(IN_WALK)
+        if input.IsMouseDown(MOUSE_LEFT) then cmd:AddKey(IN_ATTACK) end
+        if input.IsKeyDown(KEY_R) then cmd:AddKey(IN_RELOAD) end
+    else
+        cmd:RemoveKey(bit.bor(IN_ATTACK,IN_ATTACK2,IN_RELOAD,IN_WALK))
+    end
 end)
 
 hook.Add("CalcView", "Crabmeat.FirstPerson", function(ply, pos, angles, fov)
     if not ply:Alive() or not viewAngle then return end
     local show = GetConVar("crabmeat_body")
-    return {origin = pos, angles = viewAngle, fov = fov, znear = 2, drawviewer = show and show:GetBool() or false}
+    local origin=pos
+    if show and show:GetBool() and C.BodyCameraOrigin then origin=C.BodyCameraOrigin(ply,pos,viewAngle) end
+    -- The same head-relative camera is kept in aiming mode to avoid a body-clipping jump.
+    C.CameraOrigin=origin
+    return {origin = origin, angles = viewAngle, fov = fov, znear = 3, drawviewer = show and show:GetBool() or false}
 end)
 
 hook.Add("PlayerBindPress", "Crabmeat.BlockBinds", function(ply, bind)

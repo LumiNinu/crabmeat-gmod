@@ -226,10 +226,12 @@ local function inventoryHUD(ply,w,h)
         if item then count=count+1 end
         surface.SetDrawColor(12,15,20,190)
         surface.DrawRect(x,sy,size,size)
-        surface.SetDrawColor(selected==i and bright or muted)
+        local equipped=item and item.weapon and ply:GetNW2String("CrabmeatEquipped","")==class
+        surface.SetDrawColor((selected==i or equipped) and bright or muted)
         surface.DrawOutlinedRect(x,sy,size,size,selected==i and 2 or 1)
         surface.DrawOutlinedRect(x+4*s,sy+4*s,size-8*s,size-8*s)
         itemGlyph(class,x+size/2,sy+size/2,size)
+        if equipped then text("IN HAND",x+size/2,sy+size-12*scale(),bright,TEXT_ALIGN_CENTER) end
         if item then
             draw.RoundedBox(2,x,sy-24*s,size,20*s,Color(15,18,22,220))
             draw.SimpleTextOutlined("DROP","DermaDefaultBold",x+size/2,sy-14*s,
@@ -257,6 +259,12 @@ hook.Add("HUDPaint", "Crabmeat.HUD", function()
     local w, h = ScrW(), ScrH()
     if C.InventoryOpen then
         inventoryHUD(ply,w,h)
+    elseif C.Aiming then
+        ring(w/2,h/2,8,bright)
+        local wep=ply:GetActiveWeapon()
+        if IsValid(wep) then
+            draw.SimpleTextOutlined(tostring(wep:Clip1()).." / "..tostring(ply:GetAmmoCount(wep:GetPrimaryAmmoType())), "DermaDefaultBold", w-34,h-35,bright,TEXT_ALIGN_RIGHT,TEXT_ALIGN_CENTER,1,ink)
+        end
     else
         local mx = gui.MousePos()
         local direction = C.GetTurnDirection(mx)
@@ -283,7 +291,7 @@ hook.Add("HUDPaint", "Crabmeat.HUD", function()
                 ring(point.x, point.y, pulse, bright)
             end
         end
-        draw.SimpleTextOutlined("RMB - Inventory", "DermaDefault", w / 2, h - 28,
+        draw.SimpleTextOutlined("RMB - Inventory   |   Hold RMB - Aim", "DermaDefault", w / 2, h - 28,
             bright, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP, 1, ink)
     end
     if (C.NoticeUntil or 0) > RealTime() then

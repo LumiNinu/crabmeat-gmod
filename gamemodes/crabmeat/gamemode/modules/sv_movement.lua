@@ -26,10 +26,18 @@ local function floorAt(ply, position, up, down)
     return goal
 end
 
+local function closeEnough(ply,ent,hit)
+    if C.Usable[ent:GetClass()] then
+        local shoulder=ply:GetPos()+Vector(0,0,48)
+        return shoulder:DistToSqr(hit)<=C.DoorReach^2
+    end
+    return ply:EyePos():DistToSqr(hit)<=C.Reach^2
+end
+
 local function tryUse(ply, ent, localHit)
     if not C.IsInteractive(ent) then return false end
     local hit = ent:LocalToWorld(localHit)
-    if ply:EyePos():DistToSqr(hit) > C.Reach ^ 2 then return false end
+    if not closeEnough(ply,ent,hit) then return false end
     local tr = util.TraceLine({start = ply:EyePos(), endpos = hit,
         filter = ply, mask = MASK_SOLID})
     if tr.Hit and tr.Entity ~= ent then return false end
@@ -42,10 +50,10 @@ local function tryUse(ply, ent, localHit)
         net.WriteEntity(ent)
         net.WriteVector(localHit)
         net.Send(ply)
-        timer.Simple(0.25,function()
+        timer.Simple(0.32,function()
             if not IsValid(ply) or not ply:Alive() or not IsValid(ent) then return end
             local current=ent:LocalToWorld(localHit)
-            if ply:EyePos():DistToSqr(current)>C.Reach^2 then return end
+            if ply.CrabmeatInventoryOpen or not closeEnough(ply,ent,current) then return end
             local check=util.TraceLine({start=ply:EyePos(),endpos=current,filter=ply,mask=MASK_SOLID})
             if check.Hit and check.Entity~=ent then return end
             if hook.Run("PlayerUse",ply,ent)==false then return end
@@ -83,22 +91,34 @@ net.Receive("CrabmeatStop",function(_,ply) if ply:Alive() then C.Stop(ply) end e
 
 net.Receive("CrabmeatClick", function(_, ply)
     local direction = net.ReadNormal()
+    local origin = net.ReadVector()
     if not ply:Alive() or ply.CrabmeatInventoryOpen or ply:GetMoveType() ~= MOVETYPE_WALK then return end
     if (ply.CrabmeatNextClick or 0) > CurTime() then return end
     ply.CrabmeatNextClick = CurTime() + 0.12
     if direction:LengthSqr() < 0.8 or direction:Dot(ply:EyeAngles():Forward()) < 0.30 then return end
     C.Stop(ply)
-    local tr = C.CursorTrace(ply, direction)
+    local eye=ply:EyePos()
+    if origin:DistToSqr(eye)>24^2 then origin=eye end
+    local check=util.TraceLine({start=eye,endpos=origin,filter=ply,mask=MASK_SOLID})
+    if check.Hit or check.StartSolid then origin=eye end
+    local tr = C.CursorTrace(ply, direction,origin)
     if not tr.Hit or tr.HitSky then return end
     local ent = tr.Entity
     if C.IsInteractive(ent) then
-        local localHit = ent:WorldToLocal(tr.HitPos)
+        local hit=tr.HitPos
+        if C.Usable[ent:GetClass()] then
+            -- Aim for a reachable point on the visible surface, not the top of a tall door.
+            local target=Vector(hit.x,hit.y,ply:GetPos().z+48)
+            local surface=util.TraceLine({start=target+tr.HitNormal*20,endpos=target-tr.HitNormal*12,filter=ply,mask=MASK_SOLID})
+            if surface.Entity==ent then hit=surface.HitPos end
+        end
+        local localHit = ent:WorldToLocal(hit)
         if tryUse(ply, ent, localHit) then return end
-        local away = ply:GetPos() - tr.HitPos
+        local away = ply:GetPos() - hit
         away.z = 0
         if away:LengthSqr() < 1 then away = -direction; away.z = 0 end
         away:Normalize()
-        local stand = tr.HitPos + away * (C.IsGroundWeapon(ent) and 24 or 42)
+        local stand = hit + away * (C.Usable[ent:GetClass()] and 20 or 24)
         local goal = floorAt(ply, stand, 24, 150)
         if goal then beginMove(ply, goal, ent, localHit)
         else C.Notice(ply, "Cannot reach object") end
@@ -120,7 +140,7 @@ hook.Add("Think", "Crabmeat.RouteThink", function()
                 C.Stop(ply)
             elseif IsValid(route.entity) and tryUse(ply, route.entity, route.localHit) then
                 C.Stop(ply)
-            elseif ply:GetPos():DistToSqr(route.goal) <= 16 ^ 2 then
+            elseif ply:GetPos():DistToSqr(route.goal) <= (IsValid(route.entity) and 11 or 16) ^ 2 then
                 C.Stop(ply)
                 if IsValid(route.entity) then C.Notice(ply, "Cannot reach object") end
             elseif now >= route.nextCheck then

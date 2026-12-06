@@ -19,6 +19,8 @@ function GM:PlayerSpawn(ply, transition)
     ply:SetJumpPower(0)
     Crabmeat.Stop(ply)
     Crabmeat.ResetInventory(ply)
+    ply:Give(Crabmeat.EmptyWeapon,true)
+    ply:SelectWeapon(Crabmeat.EmptyWeapon)
     ply.CrabmeatInventoryOpen = false
 end
 

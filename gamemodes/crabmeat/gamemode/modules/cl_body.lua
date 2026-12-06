@@ -4,6 +4,8 @@ local enabled=CreateClientConVar("crabmeat_body","1",true,false,"Show first pers
 local hidden=Vector(0.001,0.001,0.001)
 local restoreScale, hiddenBone, hiddenPlayer
 local reach, bodyYaw
+local cachedEye
+local headForward=CreateClientConVar("crabmeat_head_offset","12",true,false,"Camera forward clearance",4,16)
 local function restore()
     if IsValid(hiddenPlayer) and hiddenBone~=nil and restoreScale then
         hiddenPlayer:ManipulateBoneScale(hiddenBone,restoreScale)
@@ -14,6 +16,19 @@ local function active(ply)
     return enabled:GetBool() and IsValid(ply) and ply==LocalPlayer() and ply:Alive()
         and not ply:InVehicle() and GetViewEntity()==ply
 end
+function C.BodyCameraOrigin(ply,base,angles)
+    if not active(ply) then return base end
+    local eye=base
+    if cachedEye and cachedEye:DistToSqr(base)<18^2 then eye=cachedEye end
+    local yaw=Angle(0,angles.y,0)
+    local desired=eye+yaw:Forward()*headForward:GetFloat()+Vector(0,0,2)
+    local delta=desired-base
+    if delta:LengthSqr()>22^2 then desired=base+delta:GetNormalized()*22 end
+    local tr=util.TraceHull({start=base,endpos=desired,mins=Vector(-2,-2,-2),maxs=Vector(2,2,2),filter=ply,mask=MASK_SOLID})
+    if tr.StartSolid then return base end
+    return tr.HitPos
+end
+
 hook.Add("ShouldDrawLocalPlayer","Crabmeat.NativeBody",function(ply)
     if active(ply) then return true end
 end)
@@ -92,6 +107,11 @@ end
 hook.Add("PrePlayerDraw","Crabmeat.BodyPose",function(ply)
     if not active(ply) then return end
     local head=ply:LookupBone("ValveBiped.Bip01_Head1")
+    -- Read the real head/eyes before hiding it; cache for the next CalcView.
+    ply:SetupBones()
+    local eyes=ply:LookupAttachment("eyes")
+    local attachment=eyes and eyes>0 and ply:GetAttachment(eyes)
+    if attachment and attachment.Pos then cachedEye=attachment.Pos else cachedEye=nil end
     if head~=nil then
         if hiddenPlayer~=ply or hiddenBone~=head then
             restore()
@@ -102,8 +122,10 @@ hook.Add("PrePlayerDraw","Crabmeat.BodyPose",function(ply)
     local vel=ply:GetVelocity()
     vel.z=0
     local wanted=C.GetFacingYaw() or ply:EyeAngles().y
-    if vel:LengthSqr()>100 then wanted=vel:Angle().y end
+    if C.Aiming then wanted=ply:EyeAngles().y
+    elseif vel:LengthSqr()>100 then wanted=vel:Angle().y end
     bodyYaw=math.ApproachAngle(bodyYaw or wanted,wanted,math.min(FrameTime(),0.05)*540)
+    -- Native first-person: keep chest facing the camera heading while looking down.
     ply:SetRenderAngles(Angle(0,bodyYaw,0))
     ply:InvalidateBoneCache()
     ply:SetupBones()
