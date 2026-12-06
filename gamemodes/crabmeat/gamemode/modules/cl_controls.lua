@@ -375,14 +375,29 @@ end)
 hook.Add("CalcViewModelView","Crabmeat.CameraWeaponFallback",function(wep,vm,oldPos,oldAng,pos,ang)
     local ply=LocalPlayer()
     if not IsValid(ply) or not IsValid(wep) or not C.CameraOrigin or not viewAngle then return end
+
+    -- Mirror the base gamemode's transform pipeline. hook.Add runs before the
+    -- GM fallback, so the incoming pos/ang are not yet the final SWEP pose.
+    local finalPos,finalAng=pos,ang
+    local func=wep.GetViewModelPosition
+    if func then
+        local p,a=func(wep,finalPos*1,finalAng*1)
+        finalPos,finalAng=p or finalPos,a or finalAng
+    end
+    func=wep.CalcViewModelView
+    if func then
+        local p,a=func(wep,vm,oldPos*1,oldAng*1,pos*1,ang*1)
+        finalPos,finalAng=p or finalPos,a or finalAng
+    end
+
     if C.TPIKAvailable and C.TPIKAvailable(ply) then
-        if C.SetTPIKViewModelTransform then C.SetTPIKViewModelTransform(pos,ang) end
-        return
+        if C.SetTPIKViewModelTransform then C.SetTPIKViewModelTransform(finalPos,finalAng) end
+        return finalPos,finalAng
     end
     if not C.UseNativeViewModel or not C.UseNativeViewModel(ply,viewAngle) then return end
     if ply:GetNWString("CrabmeatEquipped","")~=wep:GetClass() then return end
     if not C.WeaponClasses[wep:GetClass()] then return end -- leave custom bases their own viewmodel transform
-    local offset,rotation=WorldToLocal(pos,ang,oldPos,oldAng)
+    local offset,rotation=WorldToLocal(finalPos,finalAng,oldPos,oldAng)
     local direction=C.Aiming and aimDirection and aimDirection:Angle() or viewAngle
     return LocalToWorld(offset,rotation,C.CameraOrigin,direction)
 end)
