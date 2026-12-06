@@ -84,7 +84,7 @@ net.Receive("CrabmeatMenu", function(_, ply)
     local open = net.ReadBool()
     if not ply:Alive() then return end
     ply.CrabmeatInventoryOpen = open
-    if open then C.Stop(ply); C.SyncInventory(ply) end
+    if open then ply.CrabmeatAimInput=nil; C.Stop(ply); C.SyncInventory(ply) end
 end)
 
 net.Receive("CrabmeatStop",function(_,ply) if ply:Alive() then C.Stop(ply) end end)
@@ -93,6 +93,8 @@ net.Receive("CrabmeatClick", function(_, ply)
     local direction = net.ReadNormal()
     local origin = net.ReadVector()
     if not ply:Alive() or ply.CrabmeatInventoryOpen or ply:GetMoveType() ~= MOVETYPE_WALK then return end
+    local aim=ply.CrabmeatAimInput
+    if aim and aim.aim and aim.untilTime>CurTime() then return end
     if (ply.CrabmeatNextClick or 0) > CurTime() then return end
     ply.CrabmeatNextClick = CurTime() + 0.12
     if direction:LengthSqr() < 0.8 or direction:Dot(ply:EyeAngles():Forward()) < 0.30 then return end

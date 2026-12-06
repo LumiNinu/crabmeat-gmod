@@ -6,7 +6,7 @@ DeriveGamemode("base")
 
 Crabmeat = Crabmeat or {}
 local C = Crabmeat
-C.Version = "0.1.4"
+C.Version = "0.1.5"
 C.Speed = 115
 C.Reach = 85
 C.DoorReach = 33
@@ -71,6 +71,7 @@ hook.Add("SetupMove", "Crabmeat.PointMove", function(ply, mv, cmd)
     C.ClearMove(mv)
     if ply:GetMoveType() ~= MOVETYPE_WALK then return end
     if CLIENT and ply == LocalPlayer() and C.Aiming then return end
+    if SERVER and ply.CrabmeatAimInput and ply.CrabmeatAimInput.aim and ply.CrabmeatAimInput.untilTime>CurTime() then return end
     if not ply:GetNW2Bool("CrabmeatMoving", false) then return end
     local delta = ply:GetNW2Vector("CrabmeatGoal") - mv:GetOrigin()
     delta.z = 0
@@ -88,20 +89,29 @@ end)
 hook.Add("StartCommand", "Crabmeat.BlockDefaultControls", function(ply, cmd)
     if not ply:Alive() then return end
     cmd:ClearMovement()
+    -- Never depend on VGUI-captured command buttons for the server firing state.
+    cmd:RemoveKey(bit.bor(IN_ATTACK, IN_ATTACK2, IN_RELOAD, IN_WALK, IN_USE,
+        IN_JUMP, IN_DUCK, IN_SPEED, IN_FORWARD, IN_BACK, IN_MOVELEFT, IN_MOVERIGHT))
     local wep=ply:GetActiveWeapon()
-    local selected=ply:GetNW2String("CrabmeatEquipped","")
-    local armed=selected~="" and IsValid(wep) and wep:GetClass()==selected
-    local aim=cmd:KeyDown(IN_WALK) and armed
+    if not IsValid(wep) or wep:GetClass()==C.EmptyWeapon then return end
+    local aim,fire,reload=false,false,false
     if SERVER then
-        aim=aim and not ply.CrabmeatInventoryOpen
+        local state=ply.CrabmeatAimInput
+        local selected=ply:GetNWString("CrabmeatEquipped","")
+        if state and state.untilTime>CurTime() and not ply.CrabmeatInventoryOpen
+            and selected==wep:GetClass() and ply:HasWeapon(selected) then
+            aim,fire,reload=state.aim,state.fire,state.reload
+        end
         if aim and ply.CrabmeatRoute then C.Stop(ply) end
     elseif ply==LocalPlayer() then
-        aim=aim and C.Aiming and not C.InventoryOpen
+        aim=C.Aiming and not C.InventoryOpen
+        fire=aim and C.AimFire
+        reload=aim and C.AimReload
     end
-    if SERVER then cmd:RemoveKey(IN_WALK) end
-    cmd:RemoveKey(bit.bor(IN_ATTACK2, IN_USE, IN_JUMP, IN_DUCK, IN_SPEED,
-        IN_FORWARD, IN_BACK, IN_MOVELEFT, IN_MOVERIGHT))
-    if not aim then cmd:RemoveKey(bit.bor(IN_ATTACK,IN_RELOAD)) end
+    if aim then
+        if fire then cmd:AddKey(IN_ATTACK) end
+        if reload then cmd:AddKey(IN_RELOAD) end
+    end
 end)
 
 -- A real, non-spawnable empty-hands weapon makes holstering reversible

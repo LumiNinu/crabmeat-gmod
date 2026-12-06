@@ -8,6 +8,7 @@ end
 
 local function open()
     if IsValid(C.SpawnPanel) then C.SpawnPanel:Close(); return end
+    if IsValid(C.ModelPanel) then C.ModelPanel:Close() end
     if not IsValid(LocalPlayer()) or not LocalPlayer():Alive() then return end
     if not LocalPlayer():IsAdmin() then return end
     C.SetInventory(false)

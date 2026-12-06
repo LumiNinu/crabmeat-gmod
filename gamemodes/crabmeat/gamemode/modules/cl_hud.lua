@@ -226,7 +226,7 @@ local function inventoryHUD(ply,w,h)
         if item then count=count+1 end
         surface.SetDrawColor(12,15,20,190)
         surface.DrawRect(x,sy,size,size)
-        local equipped=item and item.weapon and ply:GetNW2String("CrabmeatEquipped","")==class
+        local equipped=item and item.weapon and ply:GetNWString("CrabmeatEquipped","")==class
         surface.SetDrawColor((selected==i or equipped) and bright or muted)
         surface.DrawOutlinedRect(x,sy,size,size,selected==i and 2 or 1)
         surface.DrawOutlinedRect(x+4*s,sy+4*s,size-8*s,size-8*s)
@@ -263,7 +263,10 @@ hook.Add("HUDPaint", "Crabmeat.HUD", function()
         ring(w/2,h/2,8,bright)
         local wep=ply:GetActiveWeapon()
         if IsValid(wep) then
-            draw.SimpleTextOutlined(tostring(wep:Clip1()).." / "..tostring(ply:GetAmmoCount(wep:GetPrimaryAmmoType())), "DermaDefaultBold", w-34,h-35,bright,TEXT_ALIGN_RIGHT,TEXT_ALIGN_CENTER,1,ink)
+            local ammo=wep:GetPrimaryAmmoType()
+            if ammo and ammo>=0 then
+                draw.SimpleTextOutlined(tostring(wep:Clip1()).." / "..tostring(ply:GetAmmoCount(ammo)), "DermaDefaultBold", w-34,h-35,bright,TEXT_ALIGN_RIGHT,TEXT_ALIGN_CENTER,1,ink)
+            end
         end
     else
         local mx = gui.MousePos()

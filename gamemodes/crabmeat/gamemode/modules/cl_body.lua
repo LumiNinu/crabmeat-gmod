@@ -2,15 +2,15 @@
 local C=Crabmeat
 local enabled=CreateClientConVar("crabmeat_body","1",true,false,"Show first person body",0,1)
 local hidden=Vector(0.001,0.001,0.001)
-local restoreScale, hiddenBone, hiddenPlayer
+local restoreScales, hiddenPlayer, hiddenModel
 local reach, bodyYaw
-local cachedEye
-local headForward=CreateClientConVar("crabmeat_head_offset","12",true,false,"Camera forward clearance",4,16)
+local cachedEye,cachedModel
+local headForward=CreateClientConVar("crabmeat_head_offset","12",true,false,"Camera forward clearance",4,22)
 local function restore()
-    if IsValid(hiddenPlayer) and hiddenBone~=nil and restoreScale then
-        hiddenPlayer:ManipulateBoneScale(hiddenBone,restoreScale)
+    if IsValid(hiddenPlayer) and restoreScales and hiddenPlayer:GetModel()==hiddenModel then
+        for id,scale in pairs(restoreScales) do hiddenPlayer:ManipulateBoneScale(id,scale) end
     end
-    hiddenPlayer,hiddenBone,restoreScale=nil,nil,nil
+    hiddenPlayer,hiddenModel,restoreScales=nil,nil,nil
 end
 local function active(ply)
     return enabled:GetBool() and IsValid(ply) and ply==LocalPlayer() and ply:Alive()
@@ -18,12 +18,17 @@ local function active(ply)
 end
 function C.BodyCameraOrigin(ply,base,angles)
     if not active(ply) then return base end
-    local eye=base
-    if cachedEye and cachedEye:DistToSqr(base)<18^2 then eye=cachedEye end
+    local eye=Vector(base.x,base.y,base.z)
+    if cachedEye and cachedModel==ply:GetModel() and cachedEye:DistToSqr(base)<18^2 then
+        -- Keep head bob, but never let the animated eyes sink into the collar.
+        eye.z=math.Clamp(cachedEye.z,base.z-1,base.z+4)
+    end
     local yaw=Angle(0,angles.y,0)
-    local desired=eye+yaw:Forward()*headForward:GetFloat()+Vector(0,0,2)
+    local down=math.Clamp((angles.p-25)/60,0,1)
+    local forward=math.Clamp(headForward:GetFloat()+down*9,8,22)
+    local desired=eye+yaw:Forward()*forward+Vector(0,0,2+down*2)
     local delta=desired-base
-    if delta:LengthSqr()>22^2 then desired=base+delta:GetNormalized()*22 end
+    if delta:LengthSqr()>23^2 then desired=base+delta:GetNormalized()*23 end
     local tr=util.TraceHull({start=base,endpos=desired,mins=Vector(-2,-2,-2),maxs=Vector(2,2,2),filter=ply,mask=MASK_SOLID})
     if tr.StartSolid then return base end
     return tr.HitPos
@@ -111,18 +116,23 @@ hook.Add("PrePlayerDraw","Crabmeat.BodyPose",function(ply)
     ply:SetupBones()
     local eyes=ply:LookupAttachment("eyes")
     local attachment=eyes and eyes>0 and ply:GetAttachment(eyes)
-    if attachment and attachment.Pos then cachedEye=attachment.Pos else cachedEye=nil end
-    if head~=nil then
-        if hiddenPlayer~=ply or hiddenBone~=head then
-            restore()
-            hiddenPlayer,hiddenBone,restoreScale=ply,head,ply:GetManipulateBoneScale(head)
+    if attachment and attachment.Pos then cachedEye=attachment.Pos; cachedModel=ply:GetModel() else cachedEye=nil end
+    if hiddenPlayer~=ply or hiddenModel~=ply:GetModel() then
+        restore()
+        hiddenPlayer,hiddenModel,restoreScales=ply,ply:GetModel(),{}
+    end
+    -- Hide neck as well as head. The real model is restored immediately after rendering.
+    for _,name in ipairs({"ValveBiped.Bip01_Head1","ValveBiped.Bip01_Neck1"}) do
+        local id=ply:LookupBone(name)
+        if id~=nil then
+            if not restoreScales[id] then restoreScales[id]=ply:GetManipulateBoneScale(id) end
+            ply:ManipulateBoneScale(id,hidden)
         end
-        ply:ManipulateBoneScale(head,hidden)
     end
     local vel=ply:GetVelocity()
     vel.z=0
     local wanted=C.GetFacingYaw() or ply:EyeAngles().y
-    if C.Aiming then wanted=ply:EyeAngles().y
+    if C.Aiming or ply:EyeAngles().p>50 then wanted=ply:EyeAngles().y
     elseif vel:LengthSqr()>100 then wanted=vel:Angle().y end
     bodyYaw=math.ApproachAngle(bodyYaw or wanted,wanted,math.min(FrameTime(),0.05)*540)
     -- Native first-person: keep chest facing the camera heading while looking down.

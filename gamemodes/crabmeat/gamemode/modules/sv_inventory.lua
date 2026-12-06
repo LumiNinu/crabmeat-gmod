@@ -19,7 +19,7 @@ end
 
 function C.ResetInventory(ply)
     ply.CrabmeatInventory = {}
-    ply:SetNW2String("CrabmeatEquipped","")
+    ply:SetNWString("CrabmeatEquipped","")
     C.SyncInventory(ply)
 end
 
@@ -27,7 +27,8 @@ function C.Equip(ply,class)
     class=class or ""
     if class~="" and not ply:HasWeapon(class) then return false end
     if class=="" and not ply:HasWeapon(C.EmptyWeapon) then ply:Give(C.EmptyWeapon,true) end
-    ply:SetNW2String("CrabmeatEquipped",class)
+    if ply:GetNWString("CrabmeatEquipped","")~=class then ply.CrabmeatAimInput=nil end
+    ply:SetNWString("CrabmeatEquipped",class)
     ply:SelectWeapon(class=="" and C.EmptyWeapon or class)
     return true
 end
@@ -55,7 +56,7 @@ function C.Pickup(ply, ent)
                     return
                 end
                 -- Pickup can auto-switch. Preserve the player's chosen hands state.
-                C.Equip(ply,ply:GetNW2String("CrabmeatEquipped",""))
+                C.Equip(ply,ply:GetNWString("CrabmeatEquipped",""))
             else
                 ent:Remove()
             end
@@ -80,7 +81,7 @@ local function drop(ply, class, item)
     if item.weapon then
         local wep=ply:GetWeapon(class)
         if not IsValid(wep) then return true end
-        local equipped=ply:GetNW2String("CrabmeatEquipped","")==class
+        local equipped=ply:GetNWString("CrabmeatEquipped","")==class
         if equipped then C.Equip(ply,"") end
         ply:DropWeapon(wep,tr.HitPos,forward*70)
         local success=not IsValid(wep) or wep:GetOwner() ~= ply
@@ -115,7 +116,7 @@ net.Receive("CrabmeatSlot", function(_, ply)
     end
     if item.weapon then
         if ply:HasWeapon(class) then
-            if ply:GetNW2String("CrabmeatEquipped","")==class then
+            if ply:GetNWString("CrabmeatEquipped","")==class then
                 C.Equip(ply,"")
                 C.Notice(ply,item.name.." holstered")
             else
@@ -143,7 +144,7 @@ hook.Add("Think","Crabmeat.KeepEquipped",function()
     for _,ply in ipairs(player.GetAll()) do
         if ply:Alive() and (ply.CrabmeatEquipCheck or 0)<=CurTime() then
             ply.CrabmeatEquipCheck=CurTime()+0.2
-            local selected=ply:GetNW2String("CrabmeatEquipped","")
+            local selected=ply:GetNWString("CrabmeatEquipped","")
             if selected~="" and not ply:HasWeapon(selected) then
                 for i,class in pairs(ply.CrabmeatInventory or {}) do
                     if class==selected then ply.CrabmeatInventory[i]=nil end

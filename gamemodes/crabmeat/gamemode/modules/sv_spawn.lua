@@ -37,10 +37,13 @@ net.Receive("CrabmeatSpawn",function(_,ply)
         if kind==0 and not ent:IsWeapon() then ent:Remove(); return end
         ent:Activate()
         ent:SetCreator(ply)
-        ply:AddCleanup("props",ent)
-        undo.Create("Crabmeat spawn")
-        undo.AddEntity(ent)
-        undo.SetPlayer(ply)
-        undo.Finish()
+        -- Base is not Sandbox: AddCleanup is not guaranteed to exist.
+        if cleanup and cleanup.Add then cleanup.Add(ply,"props",ent) end
+        if undo and undo.Create and undo.AddEntity and undo.SetPlayer and undo.Finish then
+            undo.Create("Crabmeat spawn")
+            undo.AddEntity(ent)
+            undo.SetPlayer(ply)
+            undo.Finish()
+        end
     end
 end)

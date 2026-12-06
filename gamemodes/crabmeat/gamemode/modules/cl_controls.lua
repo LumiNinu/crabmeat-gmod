@@ -4,6 +4,11 @@ C.Inventory = {}
 C.CursorActive = false
 local viewAngle, lastLeft, lastRight
 local rightStart, aimRestoreX, aimRestoreY, aimBlocked
+local rightConsumed=false
+local nextAimSend=0
+local sentAim,sentFire,sentReload
+C.AimFire=false
+C.AimReload=false
 C.Aiming=false
 C.AimHoldTime=0.22
 local savedX, savedY = 0.5, 0.5
@@ -70,7 +75,7 @@ end
 
 local function active()
     local ply = LocalPlayer()
-    return IsValid(ply) and ply:Alive() and not gui.IsGameUIVisible() and not gui.IsConsoleVisible() and not IsValid(C.SpawnPanel)
+    return IsValid(ply) and ply:Alive() and not gui.IsGameUIVisible() and not gui.IsConsoleVisible() and not IsValid(C.SpawnPanel) and not IsValid(C.ModelPanel)
 end
 
 function C.SetInventory(open)
@@ -97,14 +102,35 @@ end
 
 local function armed(ply)
     local wep=ply:GetActiveWeapon()
-    local class=ply:GetNW2String("CrabmeatEquipped","")
-    return class~="" and IsValid(wep) and wep:GetClass()==class
+    -- Native weapons are immediately visible clientside; do not require a replicated
+    -- inventory string to match on the exact frame RMB is pressed.
+    return IsValid(wep) and wep:GetClass()~=C.EmptyWeapon
+end
+
+local function sendAim(force)
+    local aim=C.Aiming==true
+    local fire=aim and C.AimFire==true
+    local reload=aim and C.AimReload==true
+    local now=RealTime()
+    if not force and aim==sentAim and fire==sentFire and reload==sentReload
+        and (not aim or now<nextAimSend) then return end
+    sentAim,sentFire,sentReload=aim,fire,reload
+    nextAimSend=now+0.15
+    net.Start("CrabmeatAimInput")
+    net.WriteBool(aim)
+    net.WriteBool(fire)
+    net.WriteBool(reload)
+    net.SendToServer()
 end
 
 local function setAim(on)
     if C.Aiming==on then return end
     C.Aiming=on
+    C.AimFire=on and input.IsMouseDown(MOUSE_LEFT) or false
+    C.AimReload=on and input.IsKeyDown(KEY_R) or false
+    sendAim(true)
     if on then
+        rightConsumed=true
         aimRestoreX,aimRestoreY=savedX,savedY
         gui.EnableScreenClicker(false)
         net.Start("CrabmeatStop")
@@ -147,7 +173,9 @@ hook.Add("Think", "Crabmeat.MouseInput", function()
     if not IsValid(ply) or not ply:Alive() then
         if C.CursorActive then gui.EnableScreenClicker(false) end
         C.CursorActive = false
+        if C.Aiming then setAim(false) end
         C.Aiming=false
+        rightConsumed=false
         rightStart=nil
         aimBlocked=nil
         C.InventoryOpen = false
@@ -163,6 +191,7 @@ hook.Add("Think", "Crabmeat.MouseInput", function()
         if not enabled then
             setAim(false)
             rightStart=nil
+            rightConsumed=false
             C.SetInventory(false)
         else
             input.SetCursorPos(math.floor(savedX * (ScrW()-1)), math.floor(savedY * (ScrH()-1)))
@@ -175,25 +204,33 @@ hook.Add("Think", "Crabmeat.MouseInput", function()
     if not viewAngle then initView() end
     if right and not lastRight then
         rightStart=RealTime()
-        aimBlocked=C.InventoryOpen or not armed(ply)
+        rightConsumed=false
+        aimBlocked=C.InventoryOpen
     end
-    if right and rightStart and not aimBlocked and not C.Aiming and not C.InventoryOpen and armed(ply)
-        and RealTime()-rightStart>=C.AimHoldTime then
+    if right and rightStart and not aimBlocked and not C.Aiming
+        and not C.InventoryOpen and armed(ply)
+        and (RealTime()-rightStart>=C.AimHoldTime or left) then
         setAim(true)
     end
-    if C.Aiming and (not right or not armed(ply)) then
-        setAim(false)
+    if not right and lastRight then
+        local held=rightStart and RealTime()-rightStart or 0
+        if C.Aiming then setAim(false) end
+        if rightStart and not rightConsumed and (held<C.AimHoldTime or aimBlocked) then
+            C.SetInventory(not C.InventoryOpen)
+        end
         rightStart=nil
-        lastLeft,lastRight=left,right
-        return
-    end
-    if not right and lastRight and rightStart then
-        C.SetInventory(not C.InventoryOpen)
-        rightStart=nil
+        rightConsumed=false
         lastLeft,lastRight=left,right
         return
     end
     if C.Aiming then
+        if not armed(ply) then
+            setAim(false)
+        else
+            C.AimFire=left
+            C.AimReload=input.IsKeyDown(KEY_R)
+            sendAim(false)
+        end
         lastLeft,lastRight=left,right
         return
     end
@@ -243,13 +280,9 @@ hook.Add("CreateMove", "Crabmeat.CameraCommand", function(cmd)
     if not viewAngle or not IsValid(LocalPlayer()) or not LocalPlayer():Alive() then return end
     cmd:SetViewAngles(viewAngle)
     cmd:ClearMovement()
-    if C.Aiming and active() then
-        cmd:AddKey(IN_WALK)
-        if input.IsMouseDown(MOUSE_LEFT) then cmd:AddKey(IN_ATTACK) end
-        if input.IsKeyDown(KEY_R) then cmd:AddKey(IN_RELOAD) end
-    else
-        cmd:RemoveKey(bit.bor(IN_ATTACK,IN_ATTACK2,IN_RELOAD,IN_WALK))
-    end
+    -- StartCommand supplies the attack buttons from the explicit aiming state.
+    cmd:RemoveKey(bit.bor(IN_ATTACK2,IN_WALK))
+    if not C.Aiming or not active() then cmd:RemoveKey(bit.bor(IN_ATTACK,IN_RELOAD)) end
 end)
 
 hook.Add("CalcView", "Crabmeat.FirstPerson", function(ply, pos, angles, fov)
