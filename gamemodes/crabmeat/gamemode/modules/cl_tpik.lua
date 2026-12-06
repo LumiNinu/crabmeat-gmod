@@ -1,8 +1,7 @@
 -- Crabmeat TPIK.
--- The local ViewModel supplies animated hand/finger targets for the body IK.
--- By default Source draws the real SWEP WorldModel, preserving its authored
--- model/attachment transform. A manually placed clientside clone remains as
--- an opt-in fallback for models that need per-weapon calibration.
+-- The hidden local ViewModel is only an animation source for hand/finger IK.
+-- The actual SWEP entity keeps its native WorldModel and Source attachment
+-- transform. This module never clones or manually draws the weapon WorldModel.
 local C=Crabmeat
 local enabled=CreateClientConVar("crabmeat_tpik","1",true,false,"Use first person body weapon IK",0,1)
 
