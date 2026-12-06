@@ -260,7 +260,15 @@ hook.Add("HUDPaint", "Crabmeat.HUD", function()
     if C.InventoryOpen then
         inventoryHUD(ply,w,h)
     elseif C.Aiming then
-        ring(w/2,h/2,8,bright)
+        local mx,my=gui.MousePos()
+        local direction=C.GetTurnDirection(mx)
+        arrow(-1,direction==-1)
+        arrow(1,direction==1)
+        if direction==0 then
+            ring(mx,my,12,bright)
+            surface.SetDrawColor(bright)
+            surface.DrawRect(mx-1,my-1,3,3)
+        end
         local wep=ply:GetActiveWeapon()
         if IsValid(wep) then
             local ammo=wep:GetPrimaryAmmoType()

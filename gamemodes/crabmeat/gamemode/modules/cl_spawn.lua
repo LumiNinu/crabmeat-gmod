@@ -63,6 +63,10 @@ local function open()
     local items={}
     for class,item in pairs(C.Items) do items[#items+1]={class=class,name=item.name} end
     listTab("Items",1,items)
+    local ammo={}
+    for class,name in pairs(C.AmmoBoxes) do ammo[#ammo+1]={class=class,name=name} end
+    table.sort(ammo,function(a,b) return a.name<b.name end)
+    listTab("Ammo",3,ammo)
     local props={}
     for _,path in ipairs({"models/props_c17/oildrum001.mdl","models/props_junk/wood_crate001a.mdl","models/props_c17/FurnitureChair001a.mdl","models/props_c17/FurnitureTable001a.mdl","models/props_junk/TrafficCone001a.mdl"}) do
         props[#props+1]={class=path,name=string.GetFileFromFilename(path)}

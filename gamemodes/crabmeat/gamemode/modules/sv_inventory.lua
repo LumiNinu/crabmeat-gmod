@@ -23,13 +23,36 @@ function C.ResetInventory(ply)
     C.SyncInventory(ply)
 end
 
+local function visibility(ply,class)
+    for _,wep in ipairs(ply:GetWeapons()) do
+        if IsValid(wep) then
+            local show=class~="" and wep:GetClass()==class
+            if wep:GetNoDraw()==show then wep:SetNoDraw(not show) end
+        end
+    end
+    if ply.DrawViewModel then ply:DrawViewModel(class~="") end
+    if ply.DrawWorldModel then ply:DrawWorldModel(class~="") end
+end
+
 function C.Equip(ply,class)
     class=class or ""
     if class~="" and not ply:HasWeapon(class) then return false end
     if class=="" and not ply:HasWeapon(C.EmptyWeapon) then ply:Give(C.EmptyWeapon,true) end
     if ply:GetNWString("CrabmeatEquipped","")~=class then ply.CrabmeatAimInput=nil end
     ply:SetNWString("CrabmeatEquipped",class)
-    ply:SelectWeapon(class=="" and C.EmptyWeapon or class)
+    local desired=ply:GetWeapon(class=="" and C.EmptyWeapon or class)
+    if class=="" then
+        ply:SetActiveWeapon(IsValid(desired) and desired or NULL)
+        ply:SetAnimation(PLAYER_IDLE)
+    elseif IsValid(desired) then
+        desired:SetNoDraw(false)
+        ply:SelectWeapon(class)
+        if ply:GetActiveWeapon()~=desired then
+            ply:SetActiveWeapon(desired)
+            if desired.Deploy then desired:Deploy() end
+        end
+    end
+    visibility(ply,class)
     return true
 end
 
@@ -39,6 +62,15 @@ function C.Pickup(ply, ent)
     local item = C.GetItem(class)
     if not item and C.IsGroundWeapon(ent) then item = {name = ent:GetPrintName(), weapon = true} end
     if not item then return end
+    local ammo=C.AmmoPickup[class]
+    if ammo then
+        local added=ply:GiveAmmo(ammo[2],ammo[1],true)
+        if added and added>0 then
+            ent:Remove()
+            C.Notice(ply,item.name.." picked up")
+        else C.Notice(ply,"Ammo full") end
+        return
+    end
     local inventory = ply.CrabmeatInventory or {}
     ply.CrabmeatInventory = inventory
     if item.weapon and (not C.IsGroundWeapon(ent) or ply:HasWeapon(class)) then
@@ -83,9 +115,12 @@ local function drop(ply, class, item)
         if not IsValid(wep) then return true end
         local equipped=ply:GetNWString("CrabmeatEquipped","")==class
         if equipped then C.Equip(ply,"") end
+        wep:SetNoDraw(false)
         ply:DropWeapon(wep,tr.HitPos,forward*70)
         local success=not IsValid(wep) or wep:GetOwner() ~= ply
-        if not success and equipped then C.Equip(ply,class) end
+        if not success then
+            if equipped then C.Equip(ply,class) else visibility(ply,ply:GetNWString("CrabmeatEquipped","")) end
+        end
         return success
     end
     local ent=ents.Create(class)
@@ -155,7 +190,8 @@ hook.Add("Think","Crabmeat.KeepEquipped",function()
             end
             local desired=selected=="" and C.EmptyWeapon or selected
             local active=ply:GetActiveWeapon()
-            if not IsValid(active) or active:GetClass()~=desired then C.Equip(ply,selected) end
+            if not IsValid(active) or active:GetClass()~=desired then C.Equip(ply,selected)
+            else visibility(ply,selected) end
         end
     end
 end)

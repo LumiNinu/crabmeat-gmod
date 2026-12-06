@@ -6,7 +6,7 @@ DeriveGamemode("base")
 
 Crabmeat = Crabmeat or {}
 local C = Crabmeat
-C.Version = "0.1.5"
+C.Version = "0.1.6"
 C.Speed = 115
 C.Reach = 85
 C.DoorReach = 33
@@ -24,6 +24,22 @@ C.Usable = {
     item_healthcharger = true, item_suitcharger = true, func_recharge = true
 }
 
+C.AmmoBoxes = {
+    item_ammo_pistol = "Pistol (20)", item_ammo_pistol_large = "Pistol (100)",
+    item_ammo_smg1 = "SMG (45)", item_ammo_smg1_large = "SMG (225)",
+    item_ammo_357 = "Revolver (6)", item_ammo_357_large = "Revolver (20)",
+    item_box_buckshot = "Shotgun shells", item_ammo_ar2 = "Pulse rifle (20)",
+    item_ammo_ar2_large = "Pulse rifle (100)", item_ammo_crossbow = "Crossbow bolts",
+    item_ammo_smg1_grenade = "SMG grenade", item_ammo_ar2_altfire = "Pulse energy ball"
+}
+C.AmmoPickup = {
+    item_ammo_pistol={"Pistol",20}, item_ammo_pistol_large={"Pistol",100},
+    item_ammo_smg1={"SMG1",45}, item_ammo_smg1_large={"SMG1",225},
+    item_ammo_357={"357",6}, item_ammo_357_large={"357",20},
+    item_box_buckshot={"Buckshot",20}, item_ammo_ar2={"AR2",20},
+    item_ammo_ar2_large={"AR2",100}, item_ammo_crossbow={"XBowBolt",6},
+    item_ammo_smg1_grenade={"SMG1_Grenade",1}, item_ammo_ar2_altfire={"AR2AltFire",1}
+}
 C.WeaponClasses = {
     weapon_crowbar = "Crowbar", weapon_stunstick = "Stunstick",
     weapon_pistol = "Pistol", weapon_357 = "Revolver", weapon_smg1 = "SMG",
@@ -33,6 +49,7 @@ C.WeaponClasses = {
 function C.GetItem(class)
     if not class or class == "" or class == C.EmptyWeapon then return end
     if C.Items[class] then return C.Items[class] end
+    if C.AmmoBoxes[class] then return {name=C.AmmoBoxes[class],ammo=true} end
     local swep = weapons.GetStored(class)
     if C.WeaponClasses[class] or swep then
         return {name = C.WeaponClasses[class] or swep.PrintName or class, weapon = true}
@@ -46,7 +63,7 @@ end
 function C.IsInteractive(ent)
     if not IsValid(ent) or ent:IsWorld() then return false end
     local class = ent:GetClass()
-    return C.Items[class] ~= nil or C.Usable[class] == true or C.IsGroundWeapon(ent)
+    return C.Items[class] ~= nil or C.AmmoBoxes[class] ~= nil or C.Usable[class] == true or C.IsGroundWeapon(ent)
 end
 
 function C.CursorTrace(ply, direction, origin)
@@ -104,7 +121,7 @@ hook.Add("StartCommand", "Crabmeat.BlockDefaultControls", function(ply, cmd)
         end
         if aim and ply.CrabmeatRoute then C.Stop(ply) end
     elseif ply==LocalPlayer() then
-        aim=C.Aiming and not C.InventoryOpen
+        aim=C.Aiming and not C.InventoryOpen and ply:GetNWString("CrabmeatEquipped","")==wep:GetClass()
         fire=aim and C.AimFire
         reload=aim and C.AimReload
     end

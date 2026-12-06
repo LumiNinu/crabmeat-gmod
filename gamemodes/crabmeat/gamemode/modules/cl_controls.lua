@@ -3,7 +3,9 @@ C.InventoryOpen = false
 C.Inventory = {}
 C.CursorActive = false
 local viewAngle, lastLeft, lastRight
-local rightStart, aimRestoreX, aimRestoreY, aimBlocked
+local rightStart, aimBlocked
+local aimTurnPress=false
+local aimDirection
 local rightConsumed=false
 local nextAimSend=0
 local sentAim,sentFire,sentReload
@@ -37,7 +39,7 @@ end
 local function initView()
     local eye = LocalPlayer():EyeAngles()
     anchorYaw, targetYaw = eye.y, eye.y
-    anchorPitch = math.Clamp(eye.p, -15, 20)
+    anchorPitch = 0
     lookYaw, lookPitch = 0, 0
     viewAngle = Angle(anchorPitch, anchorYaw, 0)
 end
@@ -49,10 +51,10 @@ end
 
 local function updateView(x, y)
     local dt = math.min(FrameTime(), 0.05)
-    if C.InventoryOpen or C.Aiming then return end
+    if C.InventoryOpen then return end
     local ply=LocalPlayer()
     local moveID=ply:GetNW2Int("CrabmeatMoveID",0)
-    if ply:GetNW2Bool("CrabmeatMoving",false) and moveID~=lastMoveID then
+    if not C.Aiming and ply:GetNW2Bool("CrabmeatMoving",false) and moveID~=lastMoveID then
         local d=ply:GetNW2Vector("CrabmeatGoal")-ply:GetPos()
         d.z=0
         if d:LengthSqr()>64 then targetYaw=d:Angle().y end
@@ -66,8 +68,9 @@ local function updateView(x, y)
     local blend = 1 - math.exp(-10 * dt)
     lookYaw = Lerp(blend, lookYaw, -nx * 12 * gain)
     -- Bottom of the screen looks straight down; top looks up. No accumulation.
-    local pitchRange = ny >= 0 and (89 - anchorPitch) or (anchorPitch + 65)
-    local pitchOffset = (ny < 0 and -1 or 1) * math.abs(ny)^1.55 * pitchRange
+    local vertical=math.Clamp((math.abs(ny)-0.16)/0.84,0,1)
+    local pitchRange = ny >= 0 and 89 or 65
+    local pitchOffset = (ny < 0 and -1 or 1) * vertical^1.8 * pitchRange
     lookPitch = Lerp(blend, lookPitch, pitchOffset * gain)
     viewAngle = Angle(math.Clamp(anchorPitch + lookPitch, -65, 89),
         math.NormalizeAngle(anchorYaw + lookYaw), 0)
@@ -102,9 +105,8 @@ end
 
 local function armed(ply)
     local wep=ply:GetActiveWeapon()
-    -- Native weapons are immediately visible clientside; do not require a replicated
-    -- inventory string to match on the exact frame RMB is pressed.
-    return IsValid(wep) and wep:GetClass()~=C.EmptyWeapon
+    local selected=ply:GetNWString("CrabmeatEquipped","")
+    return selected~="" and IsValid(wep) and wep:GetClass()==selected
 end
 
 local function sendAim(force)
@@ -126,45 +128,32 @@ end
 local function setAim(on)
     if C.Aiming==on then return end
     C.Aiming=on
-    C.AimFire=on and input.IsMouseDown(MOUSE_LEFT) or false
-    C.AimReload=on and input.IsKeyDown(KEY_R) or false
-    sendAim(true)
+    C.AimFire=false
+    C.AimReload=false
+    aimDirection=nil
+    aimTurnPress=false
     if on then
         rightConsumed=true
-        aimRestoreX,aimRestoreY=savedX,savedY
-        gui.EnableScreenClicker(false)
         net.Start("CrabmeatStop")
         net.SendToServer()
+    end
+    -- Keep screen clicker, cursor position, and camera angles unchanged.
+    sendAim(true)
+end
+hook.Remove("InputMouseApply","Crabmeat.AimMouse")
+
+local function updateAim(ply,x,y)
+    local direction=C.GetTurnDirection(x)
+    if direction~=0 then
+        aimDirection=viewAngle and viewAngle:Forward()
     else
-        if viewAngle then
-            anchorYaw,targetYaw=viewAngle.y,viewAngle.y
-            local ny=(aimRestoreY or 0.5)*2-1
-            local nx=(aimRestoreX or 0.5)*2-1
-            local gain=follow:GetFloat()
-            lookYaw=-nx*12*gain
-            anchorYaw=math.NormalizeAngle(viewAngle.y-lookYaw)
-            targetYaw=anchorYaw
-            local k=math.abs(ny)^1.55*gain
-            local edgePitch=ny>=0 and 89 or -65
-            anchorPitch=k<0.98 and math.Clamp((viewAngle.p-k*edgePitch)/(1-k),-65,89) or viewAngle.p
-            lookPitch=viewAngle.p-anchorPitch
-        end
-        if active() then
-            gui.EnableScreenClicker(true)
-            input.SetCursorPos(math.floor((aimRestoreX or 0.5)*(ScrW()-1)),math.floor((aimRestoreY or 0.5)*(ScrH()-1)))
-        end
+        local ray=gui.ScreenToVector(x,y)
+        local origin=C.CameraOrigin or ply:EyePos()
+        local trace=util.TraceLine({start=origin,endpos=origin+ray*8192,filter=ply,mask=MASK_SHOT})
+        local delta=trace.HitPos-ply:GetShootPos()
+        aimDirection=delta:LengthSqr()>1 and delta:GetNormalized() or ray
     end
 end
-
-hook.Add("InputMouseApply","Crabmeat.AimMouse",function(cmd,x,y,ang)
-    if not C.Aiming or not viewAngle then return end
-    local sensitivity=GetConVar("sensitivity")
-    local factor=0.022*(sensitivity and sensitivity:GetFloat() or 3)
-    viewAngle=Angle(math.Clamp(viewAngle.p+y*factor,-89,89),
-        math.NormalizeAngle(viewAngle.y-x*factor),0)
-    cmd:SetViewAngles(viewAngle)
-    return true
-end)
 
 hook.Add("Think", "Crabmeat.MouseInput", function()
     local enabled = active()
@@ -227,8 +216,18 @@ hook.Add("Think", "Crabmeat.MouseInput", function()
         if not armed(ply) then
             setAim(false)
         else
-            C.AimFire=left
+            local x,y=gui.MousePos()
+            local direction=C.GetTurnDirection(x)
+            if left and not lastLeft then
+                aimTurnPress=direction~=0
+                if aimTurnPress then turn(direction) end
+            elseif not left then aimTurnPress=false end
+            updateView(x,y)
+            updateAim(ply,x,y)
+            C.AimFire=left and not aimTurnPress and direction==0
             C.AimReload=input.IsKeyDown(KEY_R)
+            savedX=math.Clamp(x/math.max(ScrW()-1,1),0,1)
+            savedY=math.Clamp(y/math.max(ScrH()-1,1),0,1)
             sendAim(false)
         end
         lastLeft,lastRight=left,right
@@ -275,10 +274,19 @@ end)
 function C.GetFacingYaw()
     return anchorYaw
 end
+function C.GetViewAngle()
+    return viewAngle
+end
 
 hook.Add("CreateMove", "Crabmeat.CameraCommand", function(cmd)
     if not viewAngle or not IsValid(LocalPlayer()) or not LocalPlayer():Alive() then return end
-    cmd:SetViewAngles(viewAngle)
+    local commandAngle=viewAngle
+    if C.Aiming and aimDirection then
+        commandAngle=aimDirection:Angle()
+        commandAngle.p=math.Clamp(commandAngle.p,-89,89)
+        commandAngle.r=0
+    end
+    cmd:SetViewAngles(commandAngle)
     cmd:ClearMovement()
     -- StartCommand supplies the attack buttons from the explicit aiming state.
     cmd:RemoveKey(bit.bor(IN_ATTACK2,IN_WALK))
@@ -308,3 +316,9 @@ end)
 hook.Add("SpawnMenuOpen", "Crabmeat.NoSpawnMenu", function() return false end)
 hook.Add("ContextMenuOpen", "Crabmeat.NoContextMenu", function() return false end)
 hook.Add("ShutDown", "Crabmeat.ReleaseCursor", function() gui.EnableScreenClicker(false) end)
+
+hook.Add("PreDrawViewModel","Crabmeat.HideUnusedViewModel",function(vm,ply,wep)
+    if ply~=LocalPlayer() then return end
+    local show=GetConVar("crabmeat_body")
+    if (show and show:GetBool()) or ply:GetNWString("CrabmeatEquipped","")=="" then return true end
+end)

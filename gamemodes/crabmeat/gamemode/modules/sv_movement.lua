@@ -63,7 +63,7 @@ local function tryUse(ply, ent, localHit)
                 ent:Use(ply,ply,USE_ON,1)
             end
         end)
-    elseif C.Items[class] or C.IsGroundWeapon(ent) then
+    elseif C.Items[class] or C.AmmoBoxes[class] or C.IsGroundWeapon(ent) then
         C.Pickup(ply, ent)
     end
     return true

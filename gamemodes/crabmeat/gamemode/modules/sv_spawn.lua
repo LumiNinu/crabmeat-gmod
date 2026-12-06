@@ -19,6 +19,9 @@ net.Receive("CrabmeatSpawn",function(_,ply)
         if not string.StartWith(value,"models/") or not util.IsValidModel(value) or not util.IsValidProp(value) then return end
         class="prop_physics"
         model=value
+    elseif kind==3 then
+        if not C.AmmoBoxes[value] then return end
+        class=value
     else return end
     local pos=ply:WorldSpaceCenter()
     local forward=Angle(0,ply:EyeAngles().y,0):Forward()
