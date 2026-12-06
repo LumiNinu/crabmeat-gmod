@@ -6,8 +6,12 @@ DeriveGamemode("base")
 
 Crabmeat = Crabmeat or {}
 local C = Crabmeat
-C.Version = "0.1.7"
+C.Version = "0.1.8"
 C.Speed = 115
+C.RunSpeed = 220
+C.CrouchSpeed = 65
+C.JumpPower = 200
+C.GroundNormal = 0.60
 C.Reach = 85
 C.DoorReach = 33
 C.EmptyWeapon = "weapon_crabmeat_empty"
@@ -60,10 +64,23 @@ function C.IsGroundWeapon(ent)
     return IsValid(ent) and ent:IsWeapon() and ent:GetClass() ~= C.EmptyWeapon and not IsValid(ent:GetOwner())
 end
 
-function C.IsInteractive(ent)
+function C.CanCarry(ent)
+    if not IsValid(ent) or ent:IsWorld() or ent:IsPlayer() or ent:IsNPC() or ent:IsWeapon() or ent:IsVehicle() then return false end
+    if IsValid(ent:GetParent()) or IsValid(ent:GetNWEntity("CrabmeatCarrier")) then return false end
+    local class=ent:GetClass()
+    if C.Items[class] or C.AmmoBoxes[class] or C.Usable[class] then return false end
+    if ent:GetMoveType()~=MOVETYPE_VPHYSICS then return false end
+    local size=(ent:OBBMaxs()-ent:OBBMins()):Length()
+    if size>100 then return false end
+    if CLIENT then return true end -- physics object is not reliably available on clients
+    local phys=ent:GetPhysicsObject()
+    return IsValid(phys) and phys:IsMotionEnabled() and phys:GetMass()<=40
+end
+function C.IsInteractive(ent,ply)
     if not IsValid(ent) or ent:IsWorld() then return false end
     local class = ent:GetClass()
     return C.Items[class] ~= nil or C.AmmoBoxes[class] ~= nil or C.Usable[class] == true or C.IsGroundWeapon(ent)
+        or (IsValid(ply) and ply:GetNWString("CrabmeatEquipped","")=="" and not IsValid(ply:GetNWEntity("CrabmeatCarried")) and C.CanCarry(ent))
 end
 
 -- Model height must be independent of the standard 64-unit eye offset.
@@ -98,7 +115,7 @@ function C.CursorTrace(ply, direction, origin)
     return util.TraceLine({
         start = origin,
         endpos = origin + direction * C.ClickRange,
-        filter = ply,
+        filter = {ply,ply:GetNWEntity("CrabmeatCarried")},
         mask = MASK_SOLID
     })
 end
@@ -120,12 +137,15 @@ hook.Add("SetupMove", "Crabmeat.PointMove", function(ply, mv, cmd)
     local delta = ply:GetNW2Vector("CrabmeatGoal") - mv:GetOrigin()
     delta.z = 0
     local distance = delta:Length()
-    if distance <= 10 then return end
+    if distance <= 5 then return end
     local direction = delta / distance
     local yaw = Angle(0, mv:GetMoveAngles().y, 0)
-    local speed = math.min(C.Speed, distance * 5)
-    mv:SetMaxSpeed(C.Speed)
-    mv:SetMaxClientSpeed(C.Speed)
+    local crouch=cmd:KeyDown(IN_DUCK) or ply:Crouching()
+    local running=ply:GetNWBool("CrabmeatRunning",false) and not IsValid(ply:GetNWEntity("CrabmeatCarried"))
+    local cap=crouch and C.CrouchSpeed or (running and C.RunSpeed or C.Speed)
+    local speed=math.min(cap, math.max(32,distance*7))
+    mv:SetMaxSpeed(cap)
+    mv:SetMaxClientSpeed(cap)
     mv:SetForwardSpeed(direction:Dot(yaw:Forward()) * speed)
     mv:SetSideSpeed(direction:Dot(yaw:Right()) * speed)
 end)
@@ -136,6 +156,17 @@ hook.Add("StartCommand", "Crabmeat.BlockDefaultControls", function(ply, cmd)
     -- Never depend on VGUI-captured command buttons for the server firing state.
     cmd:RemoveKey(bit.bor(IN_ATTACK, IN_ATTACK2, IN_RELOAD, IN_WALK, IN_USE,
         IN_JUMP, IN_DUCK, IN_SPEED, IN_FORWARD, IN_BACK, IN_MOVELEFT, IN_MOVERIGHT))
+    local crouch,jump
+    if SERVER then
+        local state=ply.CrabmeatMotion
+        crouch=state and state.crouch and state.expires>CurTime()
+        jump=(ply.CrabmeatJumpUntil or 0)>CurTime()
+    elseif ply==LocalPlayer() then
+        crouch=C.CrouchHeld
+        jump=(C.LocalJumpUntil or 0)>RealTime()
+    end
+    if crouch then cmd:AddKey(IN_DUCK) end
+    if jump and not crouch and ply:OnGround() then cmd:AddKey(IN_JUMP) end
     local wep=ply:GetActiveWeapon()
     if not IsValid(wep) or wep:GetClass()==C.EmptyWeapon then return end
     local aim,fire,reload=false,false,false

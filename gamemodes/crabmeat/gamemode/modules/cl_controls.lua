@@ -15,6 +15,8 @@ C.Aiming=false
 C.AimHoldTime=0.22
 local savedX, savedY = 0.5, 0.5
 local lastMoveID
+local lastClickTime,lastClickX,lastClickY=0,0,0
+local motionLast,motionNext,lastJump,lastDrop=false,0,false,false
 local anchorYaw, targetYaw, anchorPitch, lookYaw, lookPitch
 C.TurnEdge = 0.075
 local turnSpeed = CreateClientConVar("crabmeat_turn_speed", "260", true, false, "Click turn speed (degrees/sec)", 30, 360)
@@ -103,6 +105,27 @@ function C.GetCursorTrace()
     return C.CursorTrace(LocalPlayer(), gui.ScreenToVector(x, y),C.CameraOrigin), x, y
 end
 
+local function sendAction(kind)
+    net.Start("CrabmeatAction")
+    net.WriteUInt(kind,2)
+    net.SendToServer()
+end
+local function updateMotion(enabled)
+    local crouch=enabled and not C.InventoryOpen and not C.Aiming and (input.IsKeyDown(KEY_LCONTROL) or input.IsKeyDown(KEY_RCONTROL)) or false
+    C.CrouchHeld=crouch
+    if crouch~=motionLast or (crouch and RealTime()>=motionNext) then
+        motionLast=crouch
+        motionNext=RealTime()+0.2
+        net.Start("CrabmeatMotion"); net.WriteBool(crouch); net.SendToServer()
+    end
+    local jump=input.IsKeyDown(KEY_SPACE)
+    local drop=input.IsKeyDown(KEY_G)
+    if enabled and not C.InventoryOpen and not C.Aiming then
+        if jump and not lastJump and not crouch then C.LocalJumpUntil=RealTime()+0.12; sendAction(0) end
+        if drop and not lastDrop then sendAction(1) end
+    end
+    lastJump,lastDrop=jump,drop
+end
 local function armed(ply)
     local wep=ply:GetActiveWeapon()
     local selected=ply:GetNWString("CrabmeatEquipped","")
@@ -157,6 +180,7 @@ end
 
 hook.Add("Think", "Crabmeat.MouseInput", function()
     local enabled = active()
+    updateMotion(enabled)
     local left, right = input.IsMouseDown(MOUSE_LEFT), input.IsMouseDown(MOUSE_RIGHT)
     local ply = LocalPlayer()
     if not IsValid(ply) or not ply:Alive() then
@@ -237,7 +261,9 @@ hook.Add("Think", "Crabmeat.MouseInput", function()
         local x, y = gui.MousePos()
         if C.InventoryOpen then
             local slot = C.SlotAt and C.SlotAt(x, y)
-            if slot then
+            if C.FlashlightAt and C.FlashlightAt(x,y) then
+                sendAction(2)
+            elseif slot then
                 net.Start("CrabmeatSlot")
                 net.WriteUInt(slot, 3)
                 net.WriteBool(input.IsKeyDown(KEY_LSHIFT) or input.IsKeyDown(KEY_RSHIFT))
@@ -259,7 +285,12 @@ hook.Add("Think", "Crabmeat.MouseInput", function()
                 net.Start("CrabmeatClick")
                 net.WriteNormal(gui.ScreenToVector(x, y))
                 net.WriteVector(C.CameraOrigin or ply:EyePos())
+                local now=RealTime()
+                local running=not input.IsKeyDown(KEY_SPACE) and now-lastClickTime<=0.32 and (x-lastClickX)^2+(y-lastClickY)^2<=80^2
+                net.WriteBool(running)
+                net.WriteBool(input.IsKeyDown(KEY_SPACE))
                 net.SendToServer()
+                lastClickTime,lastClickX,lastClickY=now,x,y
             end
         end
     end

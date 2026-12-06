@@ -7,35 +7,37 @@ util.AddNetworkString("CrabmeatStop")
 function C.Stop(ply)
     ply.CrabmeatRoute = nil
     ply:SetNW2Bool("CrabmeatMoving", false)
+    ply:SetNWBool("CrabmeatRunning",false)
 end
 
 local function floorAt(ply, position, up, down)
-    local tr = util.TraceLine({
-        start = position + Vector(0, 0, up),
-        endpos = position - Vector(0, 0, down),
-        filter = ply, mask = MASK_PLAYERSOLID
-    })
-    if not tr.Hit or tr.StartSolid or tr.HitNormal.z < 0.65 or tr.HitSky then return end
-    local goal = tr.HitPos + Vector(0, 0, 1)
-    local mins, maxs = ply:GetHull()
-    local space = util.TraceHull({
-        start = goal, endpos = goal, mins = mins, maxs = maxs,
-        filter = ply, mask = MASK_PLAYERSOLID
-    })
-    if space.StartSolid or space.AllSolid or space.Hit then return end
-    return goal
+    local mins,maxs=ply:GetHull()
+    if ply:Crouching() then mins,maxs=ply:GetHullDuck() end
+    local tr=util.TraceHull({start=position+Vector(0,0,math.max(up,32)),
+        endpos=position-Vector(0,0,down),mins=mins,maxs=maxs,filter=ply,mask=MASK_PLAYERSOLID})
+    if tr.Hit and not tr.StartSolid and not tr.AllSolid and not tr.HitSky and tr.HitNormal.z>=C.GroundNormal then
+        return tr.HitPos+Vector(0,0,1)
+    end
+    local surface=util.TraceLine({start=position+Vector(0,0,8),endpos=position-Vector(0,0,down),filter=ply,mask=MASK_PLAYERSOLID})
+    if not surface.Hit or surface.HitNormal.z<C.GroundNormal then return end
+    local n=surface.HitNormal
+    local lift=(math.abs(n.x)*math.max(math.abs(mins.x),math.abs(maxs.x))+math.abs(n.y)*math.max(math.abs(mins.y),math.abs(maxs.y)))/math.max(n.z,0.1)
+    local goal=surface.HitPos+Vector(0,0,lift+1)
+    local fit=util.TraceHull({start=goal,endpos=goal,mins=mins,maxs=maxs,filter=ply,mask=MASK_PLAYERSOLID})
+    if not fit.StartSolid and not fit.AllSolid then return goal end
 end
 
 local function closeEnough(ply,ent,hit)
     if C.Usable[ent:GetClass()] then
-        local shoulder=ply:GetPos()+Vector(0,0,48)
+        local shoulder=ply:GetPos()+Vector(0,0,math.max(12,ply:GetViewOffset().z*0.75))
         return shoulder:DistToSqr(hit)<=C.DoorReach^2
     end
+    if C.CanCarry(ent) then return ply:WorldSpaceCenter():DistToSqr(hit)<=55^2 end
     return ply:EyePos():DistToSqr(hit)<=C.Reach^2
 end
 
 local function tryUse(ply, ent, localHit)
-    if not C.IsInteractive(ent) then return false end
+    if not C.IsInteractive(ent,ply) then return false end
     local hit = ent:LocalToWorld(localHit)
     if not closeEnough(ply,ent,hit) then return false end
     local tr = util.TraceLine({start = ply:EyePos(), endpos = hit,
@@ -65,18 +67,22 @@ local function tryUse(ply, ent, localHit)
         end)
     elseif C.Items[class] or C.AmmoBoxes[class] or C.IsGroundWeapon(ent) then
         C.Pickup(ply, ent)
+    elseif C.CanCarry(ent) then
+        return C.StartCarry(ply,ent,hit)
     end
     return true
 end
 
-local function beginMove(ply, goal, ent, localHit)
+local function beginMove(ply, goal, ent, localHit, running, jumping)
     ply.CrabmeatRoute = {
         goal = goal, entity = ent, localHit = localHit,
-        sample = ply:GetPos(), nextCheck = CurTime() + 0.6,
+        sample = ply:GetPos(), nextCheck = CurTime() + 0.9,
+        jumping=jumping,
         expires = CurTime() + 20
     }
     ply:SetNW2Vector("CrabmeatGoal", goal)
     ply:SetNW2Int("CrabmeatMoveID", (ply:GetNW2Int("CrabmeatMoveID",0)+1)%65536)
+    ply:SetNWBool("CrabmeatRunning",running==true)
     ply:SetNW2Bool("CrabmeatMoving", true)
 end
 
@@ -84,7 +90,7 @@ net.Receive("CrabmeatMenu", function(_, ply)
     local open = net.ReadBool()
     if not ply:Alive() then return end
     ply.CrabmeatInventoryOpen = open
-    if open then ply.CrabmeatAimInput=nil; C.Stop(ply); C.SyncInventory(ply) end
+    if open then ply.CrabmeatAimInput=nil; ply.CrabmeatMotion=nil; ply.CrabmeatJumpUntil=0; C.Stop(ply); C.SyncInventory(ply) end
 end)
 
 net.Receive("CrabmeatStop",function(_,ply) if ply:Alive() then C.Stop(ply) end end)
@@ -92,6 +98,7 @@ net.Receive("CrabmeatStop",function(_,ply) if ply:Alive() then C.Stop(ply) end e
 net.Receive("CrabmeatClick", function(_, ply)
     local direction = net.ReadNormal()
     local origin = net.ReadVector()
+    local running,jumping=net.ReadBool(),net.ReadBool()
     if not ply:Alive() or ply.CrabmeatInventoryOpen or ply:GetMoveType() ~= MOVETYPE_WALK then return end
     local aim=ply.CrabmeatAimInput
     if aim and aim.aim and aim.untilTime>CurTime() then return end
@@ -106,11 +113,11 @@ net.Receive("CrabmeatClick", function(_, ply)
     local tr = C.CursorTrace(ply, direction,origin)
     if not tr.Hit or tr.HitSky then return end
     local ent = tr.Entity
-    if C.IsInteractive(ent) then
+    if C.IsInteractive(ent,ply) and not jumping then
         local hit=tr.HitPos
         if C.Usable[ent:GetClass()] then
             -- Aim for a reachable point on the visible surface, not the top of a tall door.
-            local target=Vector(hit.x,hit.y,ply:GetPos().z+48)
+            local target=Vector(hit.x,hit.y,ply:GetPos().z+math.max(12,ply:GetViewOffset().z*0.75))
             local surface=util.TraceLine({start=target+tr.HitNormal*20,endpos=target-tr.HitNormal*12,filter=ply,mask=MASK_SOLID})
             if surface.Entity==ent then hit=surface.HitPos end
         end
@@ -122,13 +129,23 @@ net.Receive("CrabmeatClick", function(_, ply)
         away:Normalize()
         local stand = hit + away * (C.Usable[ent:GetClass()] and 20 or 24)
         local goal = floorAt(ply, stand, 24, 150)
-        if goal then beginMove(ply, goal, ent, localHit)
+        if goal then beginMove(ply, goal, ent, localHit, running, false)
         else C.Notice(ply, "Cannot reach object") end
         return
     end
-    if tr.HitNormal.z < 0.65 then return end
-    local goal = floorAt(ply, tr.HitPos, 8, 24)
-    if goal then beginMove(ply, goal) end
+    local floorPoint=tr.HitPos
+    if tr.HitNormal.z < C.GroundNormal then
+        -- A click on a low stair riser can target its top tread, not a vertical wall.
+        local n=Vector(tr.HitNormal.x,tr.HitNormal.y,0)
+        if n:LengthSqr()<0.1 then return end
+        n:Normalize()
+        local step=tr.HitPos-n*12
+        local top=util.TraceLine({start=step+Vector(0,0,24),endpos=step-Vector(0,0,2),filter=ply,mask=MASK_PLAYERSOLID})
+        if not top.Hit or top.StartSolid or top.HitNormal.z<C.GroundNormal or top.HitPos.z-tr.HitPos.z>22 then return end
+        floorPoint=top.HitPos
+    end
+    local goal = floorAt(ply, floorPoint, 32, 24)
+    if goal then beginMove(ply, goal,nil,nil,running,jumping) end
 end)
 
 hook.Add("Think", "Crabmeat.RouteThink", function()
@@ -145,13 +162,17 @@ hook.Add("Think", "Crabmeat.RouteThink", function()
             elseif ply:GetPos():DistToSqr(route.goal) <= (IsValid(route.entity) and 11 or 16) ^ 2 then
                 C.Stop(ply)
                 if IsValid(route.entity) then C.Notice(ply, "Cannot reach object") end
+            elseif route.jumping and ply:OnGround() and (route.goal-ply:GetPos()):Length2D()<78 and not ply:Crouching() then
+                route.jumping=false
+                ply.CrabmeatJumpUntil=now+0.12
+                route.nextCheck=now+1.25
             elseif now >= route.nextCheck then
-                if ply:GetPos():DistToSqr(route.sample) < 8 ^ 2 then
+                if ply:OnGround() and ply:GetPos():DistToSqr(route.sample) < 5 ^ 2 then
                     C.Stop(ply)
                     C.Notice(ply, "Path blocked")
                 else
                     route.sample = ply:GetPos()
-                    route.nextCheck = now + 0.6
+                    route.nextCheck = now + 0.9
                 end
             end
         end

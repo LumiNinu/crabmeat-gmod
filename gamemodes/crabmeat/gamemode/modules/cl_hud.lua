@@ -206,6 +206,26 @@ function C.DropSlotAt(x,y)
     end
 end
 
+local function flashlightRect()
+    local sx,sy,size=layout()
+    return sx,sy-size*1.1,size*0.85,size*0.85
+end
+function C.FlashlightAt(x,y)
+    local a,b,w,h=flashlightRect()
+    return x>=a and x<=a+w and y>=b and y<=b+h
+end
+local function flashlightSlot(ply)
+    local x,y,w,h=flashlightRect()
+    local mx,my=gui.MousePos()
+    local on=ply:FlashlightIsOn() or ply:GetNWBool("FlAnimUp",false)
+    draw.RoundedBox(2,x,y,w,h,Color(10,12,16,225))
+    surface.SetDrawColor((on or C.FlashlightAt(mx,my)) and bright or muted)
+    surface.DrawOutlinedRect(x,y,w,h,2)
+    surface.DrawRect(x+w*0.37,y+h*0.38,w*0.26,h*0.39)
+    surface.DrawRect(x+w*0.25,y+h*0.24,w*0.5,h*0.17)
+    text("LIGHT",x+w/2,y+2,bright,TEXT_ALIGN_CENTER)
+    text(on and "ON" or "OFF",x+w/2,y+h-14,bright,TEXT_ALIGN_CENTER)
+end
 local function inventoryHUD(ply,w,h)
     local sx, sy, size, gap = layout()
     local mx,my = gui.MousePos()
@@ -259,6 +279,7 @@ hook.Add("HUDPaint", "Crabmeat.HUD", function()
     local w, h = ScrW(), ScrH()
     if C.InventoryOpen then
         inventoryHUD(ply,w,h)
+        flashlightSlot(ply)
     elseif C.Aiming then
         local mx,my=gui.MousePos()
         local direction=C.GetTurnDirection(mx)
@@ -284,11 +305,11 @@ hook.Add("HUDPaint", "Crabmeat.HUD", function()
         if direction == 0 then
             local tr, x, y = C.GetCursorTrace()
             if tr then
-                if C.IsInteractive(tr.Entity) then
+                if C.IsInteractive(tr.Entity,ply) then
                     ring(x, y, 17, bright)
                     local item = C.GetItem(tr.Entity:GetClass())
                     outlinedText(item and item.name or "Interact", x + 25*scale(), y + 8)
-                elseif tr.Hit and not tr.HitSky and tr.HitNormal.z >= 0.65 then
+                elseif tr.Hit and not tr.HitSky and tr.HitNormal.z >= C.GroundNormal then
                     foot(x + 10*scale(), y + 8*scale())
                 else
                     ring(x, y, 15, inactive)
@@ -302,7 +323,7 @@ hook.Add("HUDPaint", "Crabmeat.HUD", function()
                 ring(point.x, point.y, pulse, bright)
             end
         end
-        draw.SimpleTextOutlined("RMB - Inventory   |   Hold RMB - Aim", "DermaDefault", w / 2, h - 28,
+        draw.SimpleTextOutlined(IsValid(ply:GetNWEntity("CrabmeatCarried")) and "G - Put down" or "RMB - Inventory   |   Double click - Run   |   Ctrl / Space", "DermaDefault", w / 2, h - 28,
             bright, TEXT_ALIGN_CENTER, TEXT_ALIGN_TOP, 1, ink)
     end
     if (C.NoticeUntil or 0) > RealTime() then

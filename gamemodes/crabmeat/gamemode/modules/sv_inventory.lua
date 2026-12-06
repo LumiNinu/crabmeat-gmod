@@ -37,6 +37,7 @@ end
 function C.Equip(ply,class)
     class=class or ""
     if class~="" and not ply:HasWeapon(class) then return false end
+    if class~="" and IsValid(ply:GetNWEntity("CrabmeatCarried")) then C.Notice(ply,"Put carried object down first"); return false end
     if class=="" and not ply:HasWeapon(C.EmptyWeapon) then ply:Give(C.EmptyWeapon,true) end
     if ply:GetNWString("CrabmeatEquipped","")~=class then ply.CrabmeatAimInput=nil end
     ply:SetNWString("CrabmeatEquipped",class)

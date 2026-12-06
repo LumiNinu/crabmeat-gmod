@@ -103,12 +103,7 @@ function C.UseNativeViewModel(ply,angles)
         viewModelFallback=false
         return false
     end
-    -- Keep native first-person weapon visible above the world arms' useful pitch.
-    -- Hysteresis prevents flicker near the transition.
-    local pitch=angles and angles.p or 0
-    if viewModelFallback then viewModelFallback=pitch< -15
-    else viewModelFallback=pitch< -23 end
-    return viewModelFallback
+    return true
 end
 
 function C.ShouldRenderBody(ply,angles)
@@ -154,10 +149,11 @@ local function handChildren(ply,root,oldPos,oldAng,newPos,newAng)
     end
 end
 
-local function solveArm(ply,weight,goal)
-    local a=ply:LookupBone("ValveBiped.Bip01_R_UpperArm")
-    local b=ply:LookupBone("ValveBiped.Bip01_R_Forearm")
-    local c=ply:LookupBone("ValveBiped.Bip01_R_Hand")
+local function solveArm(ply,weight,goal,side)
+    local prefix="ValveBiped.Bip01_"..(side or "R").."_"
+    local a=ply:LookupBone(prefix.."UpperArm")
+    local b=ply:LookupBone(prefix.."Forearm")
+    local c=ply:LookupBone(prefix.."Hand")
     if a==nil or b==nil or c==nil then return end
     local ma,mb,mc=ply:GetBoneMatrix(a),ply:GetBoneMatrix(b),ply:GetBoneMatrix(c)
     if not ma or not mb or not mc then return end
@@ -175,7 +171,7 @@ local function solveArm(ply,weight,goal)
     local height=math.sqrt(math.max(0,l1*l1-along*along))
     local pole=(q-p)-axis*(q-p):Dot(axis)
     if pole:LengthSqr()<0.01 then
-        local side=Angle(0,bodyYaw or ply:EyeAngles().y,0):Right()+Vector(0,0,-0.5)
+        local side=Angle(0,bodyYaw or ply:EyeAngles().y,0):Right()*(side=="L" and -1 or 1)+Vector(0,0,-0.5)
         pole=side-axis*side:Dot(axis)
     end
     if pole:LengthSqr()<0.01 then return end
@@ -215,7 +211,15 @@ hook.Add("PrePlayerDraw","Crabmeat.BodyPose",function(ply)
     end
     ply:InvalidateBoneCache()
     ply:SetupBones()
-    if reach and IsValid(reach.entity) then
+    local carried=ply:GetNWEntity("CrabmeatCarried")
+    if IsValid(carried) then
+        local center=carried:WorldSpaceCenter()
+        local right=Angle(0,bodyYaw,0):Right()
+        local two=ply:GetNWBool("CrabmeatCarryTwo",false)
+        local width=math.Clamp((carried:OBBMaxs()-carried:OBBMins()):Length()*0.22,3,14)
+        solveArm(ply,1,center+right*(two and width or 0),"R")
+        if two then solveArm(ply,1,center-right*width,"L") end
+    elseif reach and IsValid(reach.entity) then
         local t=RealTime()-reach.time
         if t<0.65 then
             local weight=math.Clamp(math.min(t/0.18,(0.65-t)/0.23),0,1)

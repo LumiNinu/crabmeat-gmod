@@ -2,7 +2,10 @@ local C=Crabmeat
 util.AddNetworkString("CrabmeatModel")
 local fallback="models/player/Group03/male_07.mdl"
 function C.ApplyPlayerModel(ply)
-    local model=ply.CrabmeatModel or fallback
+    local model=ply.CrabmeatModel or ply:GetPData("crabmeat_model",fallback)
+    local registered=false
+    for _,path in pairs(player_manager.AllValidModels()) do if string.lower(path)==string.lower(model) then registered=true; break end end
+    if not registered then model=fallback end
     if not util.IsValidModel(model) then model=fallback end
     ply:SetModel(model)
     if ply.SetupHands then ply:SetupHands() end
@@ -29,5 +32,6 @@ net.Receive("CrabmeatModel",function(_,ply)
     local model=player_manager.AllValidModels()[name]
     if not model or not util.IsValidModel(model) then return end
     ply.CrabmeatModel=model
+    ply:SetPData("crabmeat_model",model)
     C.ApplyPlayerModel(ply)
 end)
