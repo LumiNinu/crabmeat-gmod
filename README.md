@@ -1,4 +1,4 @@
-# Crabmeat - GMod v0.1.16
+# Crabmeat - GMod v0.1.17
 
 Самостоятельный экспериментальный режим Garry's Mod, вдохновлённый механикой Crabmeat. Не связан с HS2. Оригинальные модели, звуки, карты и код Crabmeat не включены.
 
@@ -114,3 +114,8 @@
 - The local WorldModel is re-anchored by preserving the native SWEP entity transform relative to anim_attachment_RH, then moving that pivot onto the animated c_hands right hand. This keeps weapon-specific pivots distinct for pistol and shotgun.
 - Remote players now keep the engine's native SWEP world model and hold animation; the custom clientside replacement is local-player-only. Explicit HL2 weapon hold types are assigned on equip.
 - crabmeat_tpik_debug reports the GetHands model and local weapon pivot. Verify pistol, shotgun, SMG, fire/reload, weapon switching, and remote player weapon rendering in GMod. No GMod runtime test was performed.
+
+
+## v0.1.17
+- TPIK left-arm solve is limited to two-handed weapons (shotgun, SMG, AR2, crossbow). One-handed weapons no longer pull the left hand toward an idle c_hands target. The flashlight can still take priority over the support hand.
+- HoldType is only reapplied when it differs from the intended class profile, avoiding unnecessary per-frame activity-translation resets.

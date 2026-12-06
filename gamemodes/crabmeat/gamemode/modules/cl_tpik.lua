@@ -1,7 +1,6 @@
 -- Crabmeat TPIK.
--- The local ViewModel supplies animated wrist/finger targets. The actual
--- world weapon is placed at the player's anim_attachment_RH, not at a
--- ViewModel weapon_bone (those coordinate systems are not interchangeable).
+-- Animated c_hands supplies wrist/finger targets. The WorldModel's native
+-- SWEP-to-hand pivot is preserved and re-applied to the solved first-person grip.
 local C=Crabmeat
 local enabled=CreateClientConVar("crabmeat_tpik","1",true,false,"Use first person body weapon IK",0,1)
 
@@ -200,7 +199,7 @@ local function prepare(ply)
         return unavailable(ply,"unsupported player skeleton")
     end
     local hold=C.WeaponHoldTypes and C.WeaponHoldTypes[selected]
-    if hold and wep.SetHoldType then wep:SetHoldType(hold) end
+    if hold and wep.SetHoldType and wep.HoldType~=hold then wep:SetHoldType(hold) end
     wep.UseHands=true
 
     local vm=ply:GetViewModel()
@@ -333,7 +332,7 @@ function C.ApplyWeaponTPIK(ply)
     if not actual then return end
     fingers(ply,"R",handSource,p.rid,actualAng)
 
-    if p.lp and not ply:GetNWBool("CrabmeatLightRaised",false) then
+    if p.lp and not oneHand[p.weapon:GetClass()] and not ply:GetNWBool("CrabmeatLightRaised",false) then
         local lp,la=LocalToWorld(p.lp*scale,p.la,origin,angles)
         local _,leftAng=C.SolveArm(ply,1,lp,"L",la)
         if leftAng then fingers(ply,"L",handSource,p.lid,leftAng) end
