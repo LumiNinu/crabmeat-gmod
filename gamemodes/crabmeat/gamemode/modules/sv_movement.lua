@@ -1,0 +1,135 @@
+local C = Crabmeat
+util.AddNetworkString("CrabmeatClick")
+util.AddNetworkString("CrabmeatMenu")
+
+function C.Stop(ply)
+    ply.CrabmeatRoute = nil
+    ply:SetNW2Bool("CrabmeatMoving", false)
+end
+
+local function floorAt(ply, position, up, down)
+    local tr = util.TraceLine({
+        start = position + Vector(0, 0, up),
+        endpos = position - Vector(0, 0, down),
+        filter = ply, mask = MASK_PLAYERSOLID
+    })
+    if not tr.Hit or tr.StartSolid or tr.HitNormal.z < 0.65 or tr.HitSky then return end
+    local goal = tr.HitPos + Vector(0, 0, 1)
+    local mins, maxs = ply:GetHull()
+    local space = util.TraceHull({
+        start = goal, endpos = goal, mins = mins, maxs = maxs,
+        filter = ply, mask = MASK_PLAYERSOLID
+    })
+    if space.StartSolid or space.AllSolid or space.Hit then return end
+    return goal
+end
+
+local function tryUse(ply, ent, localHit)
+    if not C.IsInteractive(ent) then return false end
+    local hit = ent:LocalToWorld(localHit)
+    if ply:EyePos():DistToSqr(hit) > C.Reach ^ 2 then return false end
+    local tr = util.TraceLine({start = ply:EyePos(), endpos = hit,
+        filter = ply, mask = MASK_SOLID})
+    if tr.Hit and tr.Entity ~= ent then return false end
+    if C.Items[ent:GetClass()] then
+        C.Pickup(ply, ent)
+    else
+        ent:Use(ply, ply, USE_ON, 1)
+    end
+    return true
+end
+
+local function beginMove(ply, goal, ent, localHit)
+    ply.CrabmeatRoute = {
+        goal = goal, entity = ent, localHit = localHit,
+        sample = ply:GetPos(), nextCheck = CurTime() + 0.6,
+        expires = CurTime() + 20
+    }
+    ply:SetNW2Vector("CrabmeatGoal", goal)
+    ply:SetNW2Bool("CrabmeatMoving", true)
+end
+
+net.Receive("CrabmeatMenu", function(_, ply)
+    local open = net.ReadBool()
+    if not ply:Alive() then return end
+    ply.CrabmeatInventoryOpen = open
+    if open then C.Stop(ply); C.SyncInventory(ply) end
+end)
+
+net.Receive("CrabmeatClick", function(_, ply)
+    local direction = net.ReadNormal()
+    if not ply:Alive() or ply.CrabmeatInventoryOpen or ply:GetMoveType() ~= MOVETYPE_WALK then return end
+    if (ply.CrabmeatNextClick or 0) > CurTime() then return end
+    ply.CrabmeatNextClick = CurTime() + 0.12
+    if direction:LengthSqr() < 0.8 or direction:Dot(ply:EyeAngles():Forward()) < 0.30 then return end
+    C.Stop(ply)
+    local tr = C.CursorTrace(ply, direction)
+    if not tr.Hit or tr.HitSky then return end
+    local ent = tr.Entity
+    if C.IsInteractive(ent) then
+        local localHit = ent:WorldToLocal(tr.HitPos)
+        if tryUse(ply, ent, localHit) then return end
+        local away = ply:GetPos() - tr.HitPos
+        away.z = 0
+        if away:LengthSqr() < 1 then away = -direction; away.z = 0 end
+        away:Normalize()
+        local stand = tr.HitPos + away * 42
+        local goal = floorAt(ply, stand, 24, 150)
+        if goal then beginMove(ply, goal, ent, localHit)
+        else C.Notice(ply, "Cannot reach object") end
+        return
+    end
+    if tr.HitNormal.z < 0.65 then return end
+    local goal = floorAt(ply, tr.HitPos, 8, 24)
+    if goal then beginMove(ply, goal) end
+end)
+
+hook.Add("Think", "Crabmeat.RouteThink", function()
+    for _, ply in ipairs(player.GetAll()) do
+        local route = ply.CrabmeatRoute
+        if route then
+            local now = CurTime()
+            if not ply:Alive() or now > route.expires or ply:GetMoveType() ~= MOVETYPE_WALK then
+                C.Stop(ply)
+            elseif route.entity ~= nil and not IsValid(route.entity) then
+                C.Stop(ply)
+            elseif IsValid(route.entity) and tryUse(ply, route.entity, route.localHit) then
+                C.Stop(ply)
+            elseif ply:GetPos():DistToSqr(route.goal) <= 16 ^ 2 then
+                C.Stop(ply)
+                if IsValid(route.entity) then C.Notice(ply, "Cannot reach object") end
+            elseif now >= route.nextCheck then
+                if ply:GetPos():DistToSqr(route.sample) < 8 ^ 2 then
+                    C.Stop(ply)
+                    C.Notice(ply, "Path blocked")
+                else
+                    route.sample = ply:GetPos()
+                    route.nextCheck = now + 0.6
+                end
+            end
+        end
+    end
+end)
+
+-- Spawn sample items for a local/admin test, no external content.
+concommand.Add("crabmeat_test_items", function(ply)
+    if not IsValid(ply) or not ply:IsAdmin() or not ply:Alive() then return end
+    if (ply.CrabmeatNextTest or 0) > CurTime() then return end
+    ply.CrabmeatNextTest = CurTime() + 5
+    local tr = util.TraceLine({start = ply:EyePos(), endpos = ply:EyePos() + ply:EyeAngles():Forward() * 180,
+        filter = ply, mask = MASK_SOLID})
+    local right = ply:EyeAngles():Right()
+    right.z = 0
+    right:Normalize()
+    local origin = tr.HitPos + tr.HitNormal * 20
+    for i, class in ipairs({"item_healthkit", "item_healthvial", "item_battery"}) do
+        local ent = ents.Create(class)
+        local pos = origin + right * ((i - 2) * 32)
+        if IsValid(ent) then
+            if util.IsInWorld(pos) then
+                ent:SetPos(pos)
+                ent:Spawn()
+            else ent:Remove() end
+        end
+    end
+end)

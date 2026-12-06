@@ -1,0 +1,7 @@
+"crabmeat"
+{
+    "base" "base"
+    "title" "Crabmeat - GMod"
+    "menusystem" "1"
+    "category" "Other"
+}
